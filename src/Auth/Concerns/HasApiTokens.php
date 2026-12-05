@@ -84,9 +84,10 @@ trait HasApiTokens
         return $this;
     }
 
-    public function refreshToken(string $name, array $abilities = ['*'], Date|null $expiresAt = null): AuthenticationToken
+    public function refreshToken(string $name, array|null $abilities = null, Date|null $expiresAt = null): AuthenticationToken
     {
         $previous = $this->currentAccessToken();
+        $abilities ??= $previous ? ($previous->getAbilities() ?? []) : ['*'];
 
         $newToken = $this->createToken($name, $abilities, $expiresAt);
 
