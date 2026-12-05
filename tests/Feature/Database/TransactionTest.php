@@ -6,6 +6,8 @@ use Phenix\Database\Constants\Order;
 use Phenix\Database\Exceptions\QueryErrorException;
 use Phenix\Database\TransactionManager;
 use Phenix\Facades\DB;
+use Phenix\Sqlite\SqliteConfig;
+use Phenix\Sqlite\SqliteConnection;
 use Phenix\Testing\Concerns\WithFaker;
 use Tests\Feature\Database\Models\SimpleUser as User;
 
@@ -350,6 +352,61 @@ it('rolls back transaction on exception', function (): void {
     $users = DB::connection('sqlite')->from('users')->get();
 
     expect($users)->toHaveCount(0);
+});
+
+it('preserves the original error when sqlite has already rolled back the transaction', function (): void {
+    DB::connection('sqlite')->unprepared('CREATE TABLE transaction_conflicts (value TEXT UNIQUE ON CONFLICT ROLLBACK)');
+    DB::connection('sqlite')->unprepared("INSERT INTO transaction_conflicts VALUES ('duplicate')");
+
+    try {
+        DB::connection('sqlite')->transaction(function (TransactionManager $transactionManager): void {
+            $transactionManager->unprepared("INSERT INTO transaction_conflicts VALUES ('duplicate')");
+        });
+
+        $this->fail('Expected the SQLite constraint error');
+    } catch (Error $exception) {
+        expect($exception->getMessage())->toContain('UNIQUE constraint failed');
+    } finally {
+        DB::connection('sqlite')->unprepared('DROP TABLE transaction_conflicts');
+    }
+});
+
+it('keeps separate sqlite databases isolated after an automatic rollback', function (): void {
+    $path = tempnam(sys_get_temp_dir(), 'phenix_transaction_');
+    $second = SqliteConnection::connect(SqliteConfig::fromPath($path));
+
+    try {
+        DB::connection('sqlite')->unprepared('CREATE TABLE transaction_entries (value TEXT UNIQUE ON CONFLICT ROLLBACK)');
+        DB::connection('sqlite')->unprepared("INSERT INTO transaction_entries VALUES ('A-only')");
+        $second->query('CREATE TABLE transaction_entries (value TEXT)');
+        $second->query("INSERT INTO transaction_entries VALUES ('B-only')");
+
+        try {
+            DB::connection('sqlite')->transaction(function (TransactionManager $transactionManager): void {
+                $transactionManager->unprepared("INSERT INTO transaction_entries VALUES ('A-only')");
+            });
+
+            $this->fail('Expected the SQLite constraint error');
+        } catch (Error $exception) {
+            expect($exception->getMessage())->toContain('UNIQUE constraint failed');
+        }
+
+        $builder = DB::connection('sqlite')->connection($second);
+        $seen = $builder->transaction(function (TransactionManager $transactionManager): string {
+            $row = $transactionManager->unprepared('SELECT value FROM transaction_entries')->fetchRow();
+            $transactionManager->unprepared("INSERT INTO transaction_entries VALUES ('from-B')");
+
+            return $row['value'];
+        });
+
+        expect($seen)->toBe('B-only');
+        expect(DB::connection('sqlite')->unprepared('SELECT COUNT(*) AS count FROM transaction_entries')->fetchRow()['count'])->toBe(1);
+        expect($second->query('SELECT COUNT(*) AS count FROM transaction_entries')->fetchRow()['count'])->toBe(2);
+    } finally {
+        DB::connection('sqlite')->unprepared('DROP TABLE IF EXISTS transaction_entries');
+        $second->close();
+        unlink($path);
+    }
 });
 
 it('creates a model using static create method within transaction callback', function (): void {
