@@ -38,11 +38,15 @@ class AuthenticationManager
             return false;
         }
 
-        $accessToken->lastUsedAt = Date::now();
-        $accessToken->save();
-
         /** @var class-string<User> $userModel */
         $userModel = Config::get('auth.users.model', User::class);
+
+        if ($accessToken->tokenableType !== $userModel) {
+            return false;
+        }
+
+        $accessToken->lastUsedAt = Date::now();
+        $accessToken->save();
 
         /** @var User|null $user */
         $user = $userModel::find($accessToken->tokenableId);

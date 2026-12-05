@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Phenix\Auth\AuthenticationManager;
 use Phenix\Auth\AuthenticationToken;
 use Phenix\Auth\Concerns\HasApiTokens;
 use Phenix\Auth\Events\FailedTokenValidation;
@@ -37,6 +38,31 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     $this->app->stop();
+});
+
+it('rejects tokens belonging to a different user model', function (): void {
+    $tokenData = [[
+        'id' => Str::uuid()->toString(),
+        'tokenable_type' => 'App\\Models\\OtherUser',
+        'tokenable_id' => 1,
+        'name' => 'api-token',
+        'token' => hash('sha256', 'valid-token'),
+        'created_at' => Date::now()->toDateTimeString(),
+        'last_used_at' => null,
+        'expires_at' => Date::now()->addMinutes(10)->toDateTimeString(),
+    ]];
+
+    $connection = $this->getMockBuilder(MysqlConnectionPool::class)->getMock();
+    $connection->expects($this->once())
+        ->method('prepare')
+        ->willReturn(new Statement(new Result($tokenData)));
+    $this->app->swap(Connection::default(), $connection);
+    Config::set('auth.users.model', User::class);
+
+    $auth = new AuthenticationManager();
+
+    $this->assertFalse($auth->validate('valid-token'));
+    $this->assertNull($auth->user());
 });
 
 it('requires authentication', function (): void {
@@ -1218,4 +1244,28 @@ it('refreshes token and dispatches event', function (): void {
     delay(2);
 
     Event::expect(TokenRefreshCompleted::class)->toBeDispatched();
+});
+
+it('preserves token abilities when refreshing without specifying them', function (): void {
+    Event::fake();
+
+    $previous = $this->getMockBuilder(PersonalAccessToken::class)
+        ->onlyMethods(['save'])
+        ->getMock();
+    $previous->id = Str::uuid()->toString();
+    $previous->tokenableId = 1;
+    $previous->tokenableType = User::class;
+    $previous->abilities = json_encode(['posts.read']);
+    $previous->expiresAt = Date::now()->addMinutes(30);
+    $previous->expects($this->once())->method('save')->willReturn(true);
+
+    $newToken = new AuthenticationToken(Str::uuid()->toString(), 'new-token', Date::now()->addMinutes(30));
+    $user = $this->getMockBuilder(User::class)->onlyMethods(['createToken'])->getMock();
+    $user->expects($this->once())
+        ->method('createToken')
+        ->with('api-token', ['posts.read'], null)
+        ->willReturn($newToken);
+    $user->withAccessToken($previous);
+
+    $this->assertSame($newToken, $user->refreshToken('api-token'));
 });
