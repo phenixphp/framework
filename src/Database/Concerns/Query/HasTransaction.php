@@ -37,7 +37,11 @@ trait HasTransaction
         } catch (Throwable $e) {
             report($e);
 
-            $this->transaction->rollBack();
+            try {
+                $this->transaction->rollBack();
+            } catch (Throwable $rollbackException) {
+                report($rollbackException);
+            }
 
             throw $e;
         } finally {
