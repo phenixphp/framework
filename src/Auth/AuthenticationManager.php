@@ -41,7 +41,7 @@ class AuthenticationManager
         /** @var class-string<User> $userModel */
         $userModel = Config::get('auth.users.model', User::class);
 
-        if ($accessToken->tokenableType !== $userModel) {
+        if (strcasecmp(ltrim($accessToken->tokenableType, '\\'), ltrim($userModel, '\\')) !== 0) {
             return false;
         }
 
