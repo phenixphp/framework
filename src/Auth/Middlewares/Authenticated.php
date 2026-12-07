@@ -39,11 +39,11 @@ class Authenticated implements Middleware
 
         $clientIp = Ip::make($request)->hash();
 
-        if (! $token || ! $auth->validate($token)) {
+        if ($token === null || ! $auth->validate($token)) {
             Event::emitAsync(new FailedTokenValidation(
                 request: new HttpRequest($request),
                 clientIp: $clientIp,
-                reason: $token ? 'validation_failed' : 'invalid_format',
+                reason: $token === null ? 'invalid_format' : 'validation_failed',
                 attemptedToken: $token,
                 attemptCount: $auth->getAttempts($clientIp)
             ));

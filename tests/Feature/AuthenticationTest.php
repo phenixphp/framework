@@ -65,6 +65,76 @@ it('rejects tokens belonging to a different user model', function (): void {
     $this->assertNull($auth->user());
 });
 
+it('accepts equivalent configured user model names', function (string $model): void {
+    Config::set('auth.users.model', $model);
+
+    $tokenData = [[
+        'id' => Str::uuid()->toString(),
+        'tokenable_type' => User::class,
+        'tokenable_id' => 1,
+        'name' => 'api-token',
+        'token' => hash('sha256', 'valid-token'),
+        'created_at' => Date::now()->toDateTimeString(),
+        'last_used_at' => null,
+        'expires_at' => Date::now()->addMinutes(10)->toDateTimeString(),
+    ]];
+    $userData = [[
+        'id' => 1,
+        'name' => 'John Doe',
+        'email' => 'john@example.com',
+        'created_at' => Date::now()->toDateTimeString(),
+    ]];
+
+    $connection = $this->getMockBuilder(MysqlConnectionPool::class)->getMock();
+    $connection->expects($this->exactly(3))
+        ->method('prepare')
+        ->willReturnOnConsecutiveCalls(
+            new Statement(new Result($tokenData)),
+            new Statement(new Result([['Query OK']])),
+            new Statement(new Result($userData)),
+        );
+    $this->app->swap(Connection::default(), $connection);
+
+    $auth = new AuthenticationManager();
+
+    expect($auth->validate('valid-token'))->toBeTrue()
+        ->and($auth->user())->toBeInstanceOf(User::class);
+})->with(['\\' . User::class, 'phenix\\auth\\user']);
+
+it('authenticates a valid bearer token whose value is zero', function (): void {
+    $tokenData = [[
+        'id' => Str::uuid()->toString(),
+        'tokenable_type' => User::class,
+        'tokenable_id' => 1,
+        'name' => 'api-token',
+        'token' => hash('sha256', '0'),
+        'created_at' => Date::now()->toDateTimeString(),
+        'last_used_at' => null,
+        'expires_at' => Date::now()->addMinutes(10)->toDateTimeString(),
+    ]];
+    $userData = [[
+        'id' => 1,
+        'name' => 'John Doe',
+        'email' => 'john@example.com',
+        'created_at' => Date::now()->toDateTimeString(),
+    ]];
+    $connection = $this->getMockBuilder(MysqlConnectionPool::class)->getMock();
+    $connection->expects($this->exactly(3))
+        ->method('prepare')
+        ->willReturnOnConsecutiveCalls(
+            new Statement(new Result($tokenData)),
+            new Statement(new Result([['Query OK']])),
+            new Statement(new Result($userData)),
+        );
+    $this->app->swap(Connection::default(), $connection);
+
+    Route::get('/zero-token', fn (): Response => response()->plain('Authenticated'))
+        ->middleware(Authenticated::class);
+    $this->app->run();
+
+    $this->get('/zero-token', headers: ['Authorization' => 'Bearer 0'])->assertOk();
+});
+
 it('requires authentication', function (): void {
     Route::get('/', fn (): Response => response()->plain('Hello'))
         ->middleware(Authenticated::class);
@@ -293,6 +363,42 @@ it('treats falsy bearer token values as present tokens, not as missing tokens', 
     $this->get('/guest', headers: [
         'Authorization' => 'Bearer 0',
     ])->assertUnauthorized();
+});
+
+it('reports an unregistered zero bearer token as a validation failure', function (): void {
+    Event::fake();
+    $connection = $this->getMockBuilder(MysqlConnectionPool::class)->getMock();
+    $connection->expects($this->once())
+        ->method('prepare')
+        ->willReturn(new Statement(new Result()));
+    $this->app->swap(Connection::default(), $connection);
+
+    Route::get('/zero-invalid', fn (): Response => response()->plain('Never reached'))
+        ->middleware(Authenticated::class);
+    $this->app->run();
+
+    $this->get('/zero-invalid', headers: ['Authorization' => 'Bearer 0'])->assertUnauthorized();
+
+    Event::expect(FailedTokenValidation::class)->toBeDispatched(
+        fn (FailedTokenValidation $event): bool => $event->getPayload()['reason'] === 'validation_failed'
+    );
+});
+
+it('reports a missing bearer token as invalid format without querying tokens', function (): void {
+    Event::fake();
+    $connection = $this->getMockBuilder(MysqlConnectionPool::class)->getMock();
+    $connection->expects($this->never())->method('prepare');
+    $this->app->swap(Connection::default(), $connection);
+
+    Route::get('/missing-bearer', fn (): Response => response()->plain('Never reached'))
+        ->middleware(Authenticated::class);
+    $this->app->run();
+
+    $this->get('/missing-bearer', headers: ['Authorization' => 'Bearer'])->assertUnauthorized();
+
+    Event::expect(FailedTokenValidation::class)->toBeDispatched(
+        fn (FailedTokenValidation $event): bool => $event->getPayload()['reason'] === 'invalid_format'
+    );
 });
 
 it('authenticates user with valid token', function (): void {
