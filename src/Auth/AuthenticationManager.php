@@ -51,17 +51,17 @@ class AuthenticationManager
         /** @var User|null $user */
         $user = $userModel::find($accessToken->tokenableId);
 
-        if (! $user) {
-            return false;
-        }
+        $validates = false;
 
-        if (method_exists($user, 'withAccessToken')) {
+        if ($user && method_exists($user, 'withAccessToken')) {
             $user->withAccessToken($accessToken);
+
+            $this->setUser($user);
+
+            $validates = true;
         }
 
-        $this->setUser($user);
-
-        return true;
+        return $validates;
     }
 
     public function increaseAttempts(string $clientIp): void
