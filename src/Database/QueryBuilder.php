@@ -208,6 +208,18 @@ class QueryBuilder extends QueryBase
     }
 
     /**
+     * @internal
+     * @throws SqlQueryError|SqlTransactionError
+     * @return int|null The number of affected rows, or null if the result cannot report it.
+     */
+    public function updateAffectedRows(array $values): int|null
+    {
+        [$dml, $params] = parent::update($values);
+
+        return $this->exec($dml, $params)->getRowCount();
+    }
+
+    /**
      * Update records and return updated data (PostgreSQL, SQLite 3.35+)
      *
      * @param array<string, mixed> $values

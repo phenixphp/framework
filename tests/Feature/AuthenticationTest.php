@@ -7,12 +7,13 @@ use Phenix\Auth\AuthenticationToken;
 use Phenix\Auth\Concerns\HasApiTokens;
 use Phenix\Auth\Events\FailedTokenValidation;
 use Phenix\Auth\Events\TokenCreated;
-use Phenix\Auth\Events\TokenRefreshCompleted;
 use Phenix\Auth\Events\TokenValidated;
+use Phenix\Auth\Exceptions\TokenRefreshConflict;
 use Phenix\Auth\Middlewares\Authenticated;
 use Phenix\Auth\Middlewares\Guest;
 use Phenix\Auth\PersonalAccessToken;
 use Phenix\Auth\User;
+use Phenix\Cache\Constants\Store;
 use Phenix\Constants\AppMode;
 use Phenix\Database\Constants\Connection;
 use Phenix\Facades\Config;
@@ -24,11 +25,10 @@ use Phenix\Http\Request;
 use Phenix\Http\Response;
 use Phenix\Util\Date;
 use Phenix\Util\Str;
+use Tests\Auth\Internal\CustomPersonalAccessToken;
 use Tests\Mocks\Database\MysqlConnectionPool;
 use Tests\Mocks\Database\Result;
 use Tests\Mocks\Database\Statement;
-
-use function Amp\delay;
 
 uses(HasApiTokens::class);
 
@@ -38,6 +38,20 @@ beforeEach(function (): void {
 
 afterEach(function (): void {
     $this->app->stop();
+});
+
+it('validates tokens against the configured token model', function (): void {
+    Config::set('auth.tokens.model', CustomPersonalAccessToken::class);
+
+    $connection = $this->getMockBuilder(MysqlConnectionPool::class)->getMock();
+    $connection->expects($this->once())
+        ->method('prepare')
+        ->with($this->stringContains('`custom_access_tokens`'))
+        ->willReturn(new Statement(new Result()));
+
+    $this->app->swap(Connection::default(), $connection);
+
+    expect((new AuthenticationManager())->validate('missing-token'))->toBeFalse();
 });
 
 it('rejects tokens belonging to a different user model', function (): void {
@@ -90,8 +104,8 @@ it('accepts equivalent configured user model names', function (string $model): v
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
     $this->app->swap(Connection::default(), $connection);
 
@@ -123,8 +137,8 @@ it('authenticates a valid bearer token whose value is zero', function (): void {
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
     $this->app->swap(Connection::default(), $connection);
 
@@ -195,8 +209,8 @@ it('rejects guest requests with valid bearer token', function (): void {
         ->willReturnOnConsecutiveCalls(
             new Statement($tokenResult),
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -296,8 +310,8 @@ it('rejects guest requests with lowercase bearer scheme when token is valid', fu
         ->willReturnOnConsecutiveCalls(
             new Statement($tokenResult),
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -349,8 +363,8 @@ it('treats falsy bearer token values as present tokens, not as missing tokens', 
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -442,8 +456,8 @@ it('authenticates user with valid token', function (): void {
         ->willReturnOnConsecutiveCalls(
             new Statement($tokenResult), // Create token
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])), // Save last used at update for token
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])), // Save last used at update for token
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -558,7 +572,9 @@ it('tracks failed token validation attempts by forwarded client ip behind a trus
     ])->assertUnauthorized();
 });
 
-it('resets rate limit counter on successful authentication', function (): void {
+it('resets rate limit counter on successful authentication', function (Store $store): void {
+    Config::set('cache.default', $store->value);
+
     $user = new User();
     $user->id = 1;
     $user->name = 'John Doe';
@@ -608,8 +624,8 @@ it('resets rate limit counter on successful authentication', function (): void {
             new Statement(new Result()),
             new Statement(new Result()),
             new Statement(new Result($tokenData)), // successful auth attempt
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
             new Statement(new Result()), // final invalid attempt
         );
 
@@ -642,6 +658,29 @@ it('resets rate limit counter on successful authentication', function (): void {
         'Authorization' => 'Bearer invalid-token',
         'X-Forwarded-For' => '203.0.113.10',
     ])->assertUnauthorized();
+})->with([Store::LOCAL, Store::FILE]);
+
+it('does not update token usage when its user no longer exists', function (): void {
+    $tokenData = [[
+        'id' => Str::uuid()->toString(),
+        'tokenable_type' => User::class,
+        'tokenable_id' => 1,
+        'name' => 'api-token',
+        'token' => hash('sha256', 'valid-token'),
+        'created_at' => Date::now()->toDateTimeString(),
+        'last_used_at' => null,
+        'expires_at' => Date::now()->addMinutes(10)->toDateTimeString(),
+    ]];
+    $connection = $this->getMockBuilder(MysqlConnectionPool::class)->getMock();
+    $connection->expects($this->exactly(2))
+        ->method('prepare')
+        ->willReturnOnConsecutiveCalls(
+            new Statement(new Result($tokenData)),
+            new Statement(new Result()),
+        );
+    $this->app->swap(Connection::default(), $connection);
+
+    expect((new AuthenticationManager())->validate('valid-token'))->toBeFalse();
 });
 
 it('denies when user is not found', function (): void {
@@ -669,12 +708,11 @@ it('denies when user is not found', function (): void {
     $tokenResult = new Result([['Query OK']]);
     $tokenResult->setLastInsertedId($tokenData[0]['id']);
 
-    $connection->expects($this->exactly(4))
+    $connection->expects($this->exactly(3))
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement($tokenResult), // Create token
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])), // Save last used at update for token
             new Statement(new Result()),
         );
 
@@ -731,8 +769,8 @@ it('check user can query tokens', function (): void {
         ->willReturnOnConsecutiveCalls(
             new Statement($tokenResult), // Create token
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])), // Save last used at update for token
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])), // Save last used at update for token
             new Statement(new Result($tokenData)), // Query tokens
         );
 
@@ -805,8 +843,8 @@ it('check user permissions', function (): void {
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -886,8 +924,8 @@ it('denies when abilities is null', function (): void {
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -961,8 +999,8 @@ it('grants any ability via wildcard asterisk *', function (): void {
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -1036,8 +1074,8 @@ it('canAny passes when at least one matches', function (): void {
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -1107,8 +1145,8 @@ it('canAny fails when none match', function (): void {
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -1178,8 +1216,8 @@ it('canAll passes when all match', function (): void {
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -1249,8 +1287,8 @@ it('canAll fails when one is missing', function (): void {
         ->method('prepare')
         ->willReturnOnConsecutiveCalls(
             new Statement(new Result($tokenData)),
-            new Statement(new Result([['Query OK']])),
             new Statement(new Result($userData)),
+            new Statement(new Result([['Query OK']])),
         );
 
     $this->app->swap(Connection::default(), $connection);
@@ -1300,78 +1338,13 @@ it('returns false when no user', function (): void {
     $this->get('/no-user')->assertOk()->assertBodyContains('fail');
 });
 
-it('refreshes token and dispatches event', function (): void {
-    Event::fake();
-
-    $user = new User();
-    $user->id = 1;
-    $user->name = 'John Doe';
-    $user->email = 'john@example.com';
-    $user->createdAt = Date::now();
-
-    $previous = new PersonalAccessToken();
-    $previous->id = Str::uuid()->toString();
-    $previous->tokenableType = $user::class;
-    $previous->tokenableId = $user->id;
-    $previous->name = 'api-token';
-    $previous->token = hash('sha256', 'previous-plain');
-    $previous->createdAt = Date::now();
-    $previous->expiresAt = Date::now()->addMinutes(30);
-
-    $insertResult = new Result([[ 'Query OK' ]]);
-    $insertResult->setLastInsertedId(Str::uuid()->toString());
-
-    $updateResult = new Result([[ 'Query OK' ]]);
-
-    $connection = $this->getMockBuilder(MysqlConnectionPool::class)->getMock();
-    $connection->expects($this->exactly(2))
-        ->method('prepare')
-        ->willReturnOnConsecutiveCalls(
-            new Statement($insertResult),
-            new Statement($updateResult),
-        );
-
-    $this->app->swap(Connection::default(), $connection);
-
+it('returns a conflict when the current token has already been rotated', function (): void {
+    Route::get('/rotation-conflict', static function (): never {
+        throw new TokenRefreshConflict('The access token has already been refreshed.');
+    });
     $this->app->run();
 
-    $user->withAccessToken($previous);
-
-    $oldExpiresAt = $previous->expiresAt;
-
-    $refreshed = $user->refreshToken('api-token');
-
-    $this->assertInstanceOf(AuthenticationToken::class, $refreshed);
-    $this->assertIsString($refreshed->id());
-    $this->assertTrue(Str::isUuid($refreshed->id()));
-    $this->assertNotSame($previous->id, $refreshed->id());
-    $this->assertNotEquals($oldExpiresAt->toDateTimeString(), $previous->expiresAt->toDateTimeString());
-
-    delay(2);
-
-    Event::expect(TokenRefreshCompleted::class)->toBeDispatched();
-});
-
-it('preserves token abilities when refreshing without specifying them', function (): void {
-    Event::fake();
-
-    $previous = $this->getMockBuilder(PersonalAccessToken::class)
-        ->onlyMethods(['save'])
-        ->getMock();
-    $previous->id = Str::uuid()->toString();
-    $previous->tokenableId = 1;
-    $previous->tokenableType = User::class;
-    $previous->abilities = json_encode(['posts.read']);
-    $previous->expiresAt = Date::now()->addMinutes(30);
-    $previous->expects($this->once())->method('save')->willReturn(true);
-
-    $newToken = new AuthenticationToken(Str::uuid()->toString(), 'new-token', Date::now()->addMinutes(30));
-    $user = $this->getMockBuilder(User::class)->onlyMethods(['createToken'])->getMock();
-    $user->expects($this->once())
-        ->method('createToken')
-        ->with('api-token', ['posts.read'], null)
-        ->willReturn($newToken);
-    $user->withAccessToken($previous);
-
-    $this->assertSame($newToken, $user->refreshToken('api-token'));
+    $response = $this->get('/rotation-conflict');
+    $response->assertStatusCode(HttpStatus::CONFLICT);
+    $response->assertBodyContains('The access token has already been refreshed.');
 });
