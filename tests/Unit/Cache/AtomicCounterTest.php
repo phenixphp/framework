@@ -55,3 +55,15 @@ it('atomically increments redis counters with the configured prefix and ttl', fu
 
     expect($store->incrementCounter('client', 300))->toBe(1);
 });
+
+it('propagates Redis script permission failures during an increment', function (): void {
+    $client = $this->createMock(Client::class);
+    $client->expects($this->once())
+        ->method('execute')
+        ->with('EVAL', $this->anything(), 1, 'prefix:client', 300)
+        ->willThrowException(new RuntimeException('NOPERM EVAL'));
+
+    $store = new RedisStore($client, 'prefix:');
+
+    expect(fn () => $store->incrementCounter('client', 300))->toThrow(RuntimeException::class, 'NOPERM EVAL');
+});
