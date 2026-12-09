@@ -9,6 +9,8 @@ use InvalidArgumentException;
 use Phenix\Cache\CacheStore;
 use Phenix\Cache\Contracts\AtomicCounter;
 use Phenix\Cache\Tasks\FileCacheOperation;
+use Phenix\Crypto\Bin2Base64;
+use Phenix\Crypto\Exceptions\MissingKeyException;
 use Phenix\Facades\Config;
 use Phenix\Facades\Worker;
 use Phenix\Util\Date;
@@ -99,6 +101,10 @@ class FileStore extends CacheStore implements AtomicCounter
         int $ttl = 0,
     ): string|int|null {
         $appKey = Config::get('app.key');
+
+        if (empty($appKey) || Bin2Base64::decode((string) $appKey) === '') {
+            throw new MissingKeyException('The application key is not set.');
+        }
 
         $task = new FileCacheOperation(
             $this->path,
