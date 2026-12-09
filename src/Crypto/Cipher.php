@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Phenix\Crypto;
 
+use InvalidArgumentException;
 use Phenix\Crypto\Contracts\Cipher as CipherContract;
 use Phenix\Crypto\Exceptions\DecryptException;
 use Phenix\Crypto\Exceptions\EncryptException;
 use SensitiveParameter;
+use Throwable;
+
+use function strlen;
 
 class Cipher implements CipherContract
 {
@@ -23,11 +27,17 @@ class Cipher implements CipherContract
     {
         $nonce = random_bytes(SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
 
+        try {
+            $key = $this->parseKey($this->key);
+        } catch (Throwable) {
+            throw new EncryptException('Invalid encryption key.');
+        }
+
         $output = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(
             message: $serialize ? serialize($value) : $value,
             additional_data: '',
             nonce: $nonce,
-            key: $this->parseKey($this->key)
+            key: $key
         );
 
         if (! $output) {
@@ -39,14 +49,32 @@ class Cipher implements CipherContract
 
     public function decrypt(string $payload, bool $unserialize = true): object|array|string
     {
-        $payload = sodium_base642bin($payload, SODIUM_BASE64_VARIANT_ORIGINAL);
+        try {
+            $payload = sodium_base642bin($payload, SODIUM_BASE64_VARIANT_ORIGINAL);
+        } catch (Throwable) {
+            throw new DecryptException('Invalid encrypted data.');
+        }
+
+        if (strlen($payload) < SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES + SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_ABYTES) {
+            throw new DecryptException('Invalid encrypted data.');
+        }
 
         $nonce = substr($payload, 0, SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
         $cipherText = substr($payload, SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES);
 
         $decrypted = false;
 
-        foreach ($this->getAllKeys() as $key) {
+        foreach ([$this->key, $this->previousKey] as $configuredKey) {
+            if ($configuredKey === null) {
+                continue;
+            }
+
+            try {
+                $key = $this->parseKey($configuredKey);
+            } catch (Throwable) {
+                throw new DecryptException('Invalid decryption key.');
+            }
+
             $decrypted = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(
                 $cipherText,
                 '',
@@ -59,7 +87,7 @@ class Cipher implements CipherContract
             }
         }
 
-        if (! $decrypted) {
+        if ($decrypted === false) {
             throw new DecryptException('Could not decrypt the data.');
         }
 
@@ -68,21 +96,14 @@ class Cipher implements CipherContract
 
     protected function parseKey(string $key): string
     {
-        if (str_contains($key, ':')) {
-            return Bin2Base64::decode($key);
+        if (strlen($key) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES && str_contains($key, ':')) {
+            $key = Bin2Base64::decode($key);
+        }
+
+        if (strlen($key) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES) {
+            throw new InvalidArgumentException('Invalid key length.');
         }
 
         return $key;
-    }
-
-    protected function getAllKeys(): array
-    {
-        $keys = [$this->parseKey($this->key)];
-
-        if ($this->previousKey) {
-            $keys[] = $this->parseKey($this->previousKey);
-        }
-
-        return $keys;
     }
 }

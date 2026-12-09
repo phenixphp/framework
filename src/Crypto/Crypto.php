@@ -51,7 +51,8 @@ class Crypto implements CipherContract, StringCipher
         $task = new Decrypt(
             key: $this->key,
             value: $payload,
-            unserialize: $unserialize
+            unserialize: $unserialize,
+            previousKey: $this->previousKey
         );
 
         /** @var Result $result */

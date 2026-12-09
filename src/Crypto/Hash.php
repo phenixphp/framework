@@ -8,6 +8,7 @@ use Phenix\Crypto\Contracts\Hasher as HasherContract;
 use Phenix\Crypto\Tasks\CheckNeedsRehash;
 use Phenix\Crypto\Tasks\GeneratePasswordHash;
 use Phenix\Crypto\Tasks\VerifyPasswordHash;
+use Phenix\Exceptions\RuntimeException;
 use Phenix\Tasks\Result;
 use SensitiveParameter;
 
@@ -20,6 +21,10 @@ class Hash implements HasherContract
         /** @var Result $result */
         $result = $task->output();
 
+        if ($result->isFailure()) {
+            throw new RuntimeException('Password hashing failed.');
+        }
+
         return $result->output();
     }
 
@@ -30,6 +35,10 @@ class Hash implements HasherContract
         /** @var Result $result */
         $result = $task->output();
 
+        if ($result->isFailure()) {
+            throw new RuntimeException('Password verification failed.');
+        }
+
         return $result->output();
     }
 
@@ -39,6 +48,10 @@ class Hash implements HasherContract
 
         /** @var Result $result */
         $result = $task->output();
+
+        if ($result->isFailure()) {
+            throw new RuntimeException('Password rehash check failed.');
+        }
 
         return $result->output();
     }
