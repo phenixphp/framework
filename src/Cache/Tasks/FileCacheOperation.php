@@ -8,10 +8,13 @@ use Amp\Cancellation;
 use Amp\Parallel\Worker\Task;
 use Amp\Sync\Channel;
 use FilesystemIterator;
+use InvalidArgumentException;
+use Phenix\Crypto\AppKey;
 use Phenix\Crypto\Bin2Base64;
 use Phenix\Exceptions\RuntimeException;
 use Phenix\Tasks\Result;
 use SensitiveParameter;
+use SodiumException;
 
 use function array_key_exists;
 use function in_array;
@@ -168,6 +171,17 @@ class FileCacheOperation implements Task
             $validMac = hash_equals($legacyMac, $data['mac']);
         }
 
+        if (! $validMac && strlen($this->key) === SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES) {
+            try {
+                // A previous version decoded unprefixed 32-byte keys before signing.
+                $legacyKey = Bin2Base64::decode($this->key);
+                $legacyMac = hash_hmac('sha256', "{$data['value']}|" . ($expiresAt ?? 'forever'), $legacyKey);
+                $validMac = hash_equals($legacyMac, $data['mac']);
+            } catch (InvalidArgumentException|SodiumException) {
+                // Raw keys do not need to be valid Base64.
+            }
+        }
+
         if (! $validMac) {
             return $this->invalid($filename, $counter, 'Invalid counter signature.');
         }
@@ -224,7 +238,7 @@ class FileCacheOperation implements Task
 
     private function mac(string $value, int|null $expiresAt): string
     {
-        return hash_hmac('sha256', "{$value}|" . ($expiresAt ?? 'forever'), Bin2Base64::decode($this->key));
+        return hash_hmac('sha256', "{$value}|" . ($expiresAt ?? 'forever'), AppKey::decode($this->key));
     }
 
     private function delete(string $filename): void

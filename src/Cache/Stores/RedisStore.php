@@ -82,7 +82,7 @@ class RedisStore extends CacheStore implements AtomicCounter
 
         return (int) $this->client->execute(
             'EVAL',
-            "local count = redis.call('INCR', KEYS[1]); redis.call('EXPIRE', KEYS[1], ARGV[1]); return count",
+            "redis.call('SET', KEYS[1], '0', 'EX', ARGV[1], 'NX'); redis.call('EXPIRE', KEYS[1], ARGV[1]); return redis.call('INCR', KEYS[1])",
             1,
             $this->getPrefixedKey($key),
             $ttl

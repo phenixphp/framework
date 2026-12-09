@@ -9,7 +9,7 @@ use InvalidArgumentException;
 use Phenix\Cache\CacheStore;
 use Phenix\Cache\Contracts\AtomicCounter;
 use Phenix\Cache\Tasks\FileCacheOperation;
-use Phenix\Crypto\Bin2Base64;
+use Phenix\Crypto\AppKey;
 use Phenix\Crypto\Exceptions\MissingKeyException;
 use Phenix\Facades\Config;
 use Phenix\Facades\Worker;
@@ -102,7 +102,7 @@ class FileStore extends CacheStore implements AtomicCounter
     ): string|int|null {
         $appKey = Config::get('app.key');
 
-        if (empty($appKey) || Bin2Base64::decode((string) $appKey) === '') {
+        if (empty($appKey) || AppKey::decode((string) $appKey) === '') {
             throw new MissingKeyException('The application key is not set.');
         }
 
