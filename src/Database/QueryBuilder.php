@@ -6,13 +6,13 @@ namespace Phenix\Database;
 
 use Amp\Sql\SqlConnection;
 use Amp\Sql\SqlQueryError;
-use Amp\Sql\SqlResult;
 use Amp\Sql\SqlTransactionError;
 use Closure;
 use League\Uri\Components\Query;
 use League\Uri\Http;
 use Phenix\App;
 use Phenix\Data\Collection;
+use Phenix\Database\Concerns\Query\HasRawQueries;
 use Phenix\Database\Concerns\Query\HasTransaction;
 use Phenix\Database\Constants\Action;
 use Phenix\Database\Constants\Connection;
@@ -23,6 +23,7 @@ use function is_string;
 
 class QueryBuilder extends QueryBase
 {
+    use HasRawQueries;
     use HasTransaction;
 
     protected SqlConnection $connection;
@@ -332,10 +333,5 @@ class QueryBuilder extends QueryBase
         $this->limit(1);
 
         return $this->get()->first();
-    }
-
-    public function unprepared(string $sql): SqlResult
-    {
-        return $this->getExecutor()->query($sql);
     }
 }
