@@ -434,3 +434,16 @@ it('rejects missing or empty application keys before accessing file cache', func
         Config::set('app.key', $originalKey);
     }
 })->with([null, '', 'base64:']);
+
+it('uses raw 32-byte application keys consistently for file entries and counters', function (string $rawKey): void {
+    Config::set('app.key', $rawKey);
+    Cache::set('raw-key', 3);
+
+    expect(Cache::get('raw-key'))->toBe(3)
+        ->and(Cache::store()->incrementCounter('raw-key', 300))->toBe(4)
+        ->and(Cache::store()->getCounter('raw-key'))->toBe(4);
+})->with([
+    'non-base64' => [str_repeat('!', 32)],
+    'base64 alphabet' => [str_repeat('A', 32)],
+    'contains colon' => [str_repeat('x', 31) . ':'],
+]);

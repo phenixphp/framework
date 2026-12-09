@@ -104,3 +104,21 @@ it('returns a cache miss when the directory does not exist', function (): void {
     expect(runFileCacheTask($this, 'get'))->toBeNull();
     mkdir($this->cacheDirectory);
 });
+
+it('reads entries signed by the previous decoder for unprefixed raw keys', function (): void {
+    $this->appKey = str_repeat('A', 32);
+    $value = base64_encode(serialize(12));
+    $expiresAt = time() + 300;
+    $payload = [
+        'value' => $value,
+        'expires_at' => $expiresAt,
+        'mac' => hash_hmac('sha256', "{$value}|{$expiresAt}", Bin2Base64::decode($this->appKey)),
+    ];
+    file_put_contents($this->cacheFile, json_encode($payload, JSON_THROW_ON_ERROR));
+
+    expect(runFileCacheTask($this, 'counter'))->toBe(12)
+        ->and(runFileCacheTask($this, 'increment'))->toBe(13);
+
+    $updated = json_decode(file_get_contents($this->cacheFile), true, flags: JSON_THROW_ON_ERROR);
+    expect($updated['mac'])->toBe(hash_hmac('sha256', "{$updated['value']}|{$updated['expires_at']}", $this->appKey));
+});
