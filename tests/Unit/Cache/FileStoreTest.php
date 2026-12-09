@@ -7,6 +7,7 @@ use Amp\Process\Process;
 use Phenix\Auth\AuthenticationManager;
 use Phenix\Cache\Constants\Store;
 use Phenix\Cache\Contracts\AtomicCounter;
+use Phenix\Crypto\Exceptions\MissingKeyException;
 use Phenix\Facades\Cache;
 use Phenix\Facades\Config;
 use Phenix\Facades\Crypto;
@@ -420,3 +421,16 @@ it('signs entries with the decoded application key and accepts legacy signatures
     $updatedMessage = "{$updated['value']}|{$updated['expires_at']}";
     expect($updated['mac'])->toBe(hash_hmac('sha256', $updatedMessage, \Phenix\Crypto\Bin2Base64::decode($key)));
 });
+
+it('rejects missing or empty application keys before accessing file cache', function (string|null $missingKey): void {
+    $originalKey = Config::get('app.key');
+
+    try {
+        Config::set('app.key', $missingKey);
+
+        expect(fn () => Cache::set('client', 1))->toThrow(MissingKeyException::class);
+        expect(fn () => Cache::get('missing'))->toThrow(MissingKeyException::class);
+    } finally {
+        Config::set('app.key', $originalKey);
+    }
+})->with([null, '', 'base64:']);
