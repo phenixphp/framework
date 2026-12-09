@@ -5,17 +5,15 @@ declare(strict_types=1);
 namespace Phenix\Cache\Stores;
 
 use Closure;
+use InvalidArgumentException;
 use Phenix\Cache\CacheStore;
-use Phenix\Crypto\Exceptions\MissingKeyException;
+use Phenix\Cache\Contracts\AtomicCounter;
+use Phenix\Cache\Tasks\FileCacheOperation;
 use Phenix\Facades\Config;
-use Phenix\Facades\File;
-use Phenix\Util\Arr;
+use Phenix\Facades\Worker;
 use Phenix\Util\Date;
 
-use function hash_equals;
-use function is_array;
-
-class FileStore extends CacheStore
+class FileStore extends CacheStore implements AtomicCounter
 {
     public function __construct(
         protected string $path,
@@ -26,101 +24,66 @@ class FileStore extends CacheStore
 
     public function get(string $key, Closure|null $callback = null): mixed
     {
-        $filename = $this->filename($key);
+        $value = $this->operation('get', $key);
 
-        if (! File::isFile($filename) || ! $raw = File::get($filename)) {
-            return $this->resolveCallback($key, $callback);
+        if ($value === null && $callback !== null) {
+            $computed = $callback();
+            $encoded = base64_encode(serialize($computed));
+            $expiresAt = Date::now()->addMinutes($this->ttl)->getTimestamp();
+            $value = $this->operation('fill', $key, $encoded, $expiresAt);
+
+            if ($value === $encoded) {
+                return $computed;
+            }
         }
 
-        $data = json_decode($raw, true);
-
-        if (! is_array($data) || ! Arr::has($data, ['expires_at', 'value', 'mac']) || ! $this->hasValidMac($data)) {
-            $this->delete($key);
-
-            return $this->resolveCallback($key, $callback);
-        }
-
-        if ($data['expires_at'] !== null && $data['expires_at'] < time()) {
-            $this->delete($key);
-
-            $value = $this->resolveCallback($key, $callback);
-        } else {
-            $value = unserialize(base64_decode($data['value']));
-        }
-
-        return $value;
+        return $value === null ? null : unserialize(base64_decode((string) $value));
     }
 
     public function set(string $key, mixed $value, Date|null $ttl = null): void
     {
         $ttl ??= Date::now()->addMinutes($this->ttl);
-        $expiresAt = $ttl->getTimestamp();
 
-        $payload = [
-            'expires_at' => $expiresAt,
-            'value' => base64_encode(serialize($value)),
-        ];
-
-        $payload['mac'] = $this->mac($payload['value'], $expiresAt);
-
-        File::put($this->filename($key), json_encode($payload, JSON_THROW_ON_ERROR));
+        $this->operation('set', $key, base64_encode(serialize($value)), $ttl->getTimestamp());
     }
 
     public function forever(string $key, mixed $value): void
     {
-        $payload = [
-            'expires_at' => null,
-            'value' => base64_encode(serialize($value)),
-        ];
-
-        $payload['mac'] = $this->mac($payload['value'], null);
-
-        File::put($this->filename($key), json_encode($payload, JSON_THROW_ON_ERROR));
+        $this->operation('set', $key, base64_encode(serialize($value)));
     }
 
     public function has(string $key): bool
     {
-        $filename = $this->filename($key);
-
-        if (! File::isFile($filename) || ! $raw = File::get($filename)) {
-            return false;
-        }
-
-        $data = json_decode($raw, true);
-
-        if (! is_array($data) || ! Arr::has($data, ['expires_at', 'value', 'mac']) || ! $this->hasValidMac($data)) {
-            return false;
-        }
-
-        $has = true;
-
-        if ($data['expires_at'] !== null && $data['expires_at'] < time()) {
-            $this->delete($key);
-
-            $has = false;
-        }
-
-        return $has;
+        return $this->operation('has', $key) !== null;
     }
 
     public function delete(string $key): void
     {
-        $filename = $this->filename($key);
-
-        if (File::isFile($filename)) {
-            File::deleteFile($filename);
-        }
+        $this->operation('delete', $key);
     }
 
     public function clear(): void
     {
-        $files = File::listFiles($this->path, false);
+        $this->operation('clear');
+    }
 
-        foreach ($files as $file) {
-            if (str_ends_with($file, '.cache')) {
-                File::deleteFile($file);
-            }
+    public function getCounter(string $key): int
+    {
+        return (int) $this->operation('counter', $key);
+    }
+
+    public function incrementCounter(string $key, int $ttl): int
+    {
+        if ($ttl < 1) {
+            throw new InvalidArgumentException('Counter TTL must be greater than zero.');
         }
+
+        return (int) $this->operation('increment', $key, ttl: $ttl);
+    }
+
+    public function resetCounter(string $key): void
+    {
+        $this->delete($key);
     }
 
     protected function filename(string $key): string
@@ -128,39 +91,25 @@ class FileStore extends CacheStore
         return $this->path . DIRECTORY_SEPARATOR . sha1($this->prefix . $key) . '.cache';
     }
 
-    protected function hasValidMac(array $data): bool
-    {
-        return hash_equals(
-            (string) $data['mac'],
-            $this->mac((string) $data['value'], $data['expires_at'])
+    private function operation(
+        string $operation,
+        string|null $key = null,
+        string|null $value = null,
+        int|null $expiresAt = null,
+        int $ttl = 0,
+    ): string|int|null {
+        $appKey = Config::get('app.key');
+
+        $task = new FileCacheOperation(
+            $this->path,
+            $operation,
+            (string) $appKey,
+            $key === null ? null : $this->filename($key),
+            $value,
+            $expiresAt,
+            $ttl,
         );
-    }
 
-    protected function mac(string $value, int|string|null $expiresAt): string
-    {
-        $key = Config::get('app.key');
-
-        if (empty($key)) {
-            throw new MissingKeyException('The application key is not set.');
-        }
-
-        return hash_hmac(
-            'sha256',
-            "{$value}|" . ($expiresAt ?? 'forever'),
-            (string) $key
-        );
-    }
-
-    protected function resolveCallback(string $key, Closure|null $callback): mixed
-    {
-        if ($callback === null) {
-            return null;
-        }
-
-        $value = $callback();
-
-        $this->set($key, $value);
-
-        return $value;
+        return Worker::submit($task)->await()->output();
     }
 }

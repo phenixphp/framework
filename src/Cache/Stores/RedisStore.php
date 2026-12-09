@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Phenix\Cache\Stores;
 
 use Closure;
+use InvalidArgumentException;
 use Phenix\Cache\CacheStore;
+use Phenix\Cache\Contracts\AtomicCounter;
 use Phenix\Redis\Contracts\Client;
 use Phenix\Util\Date;
 
-class RedisStore extends CacheStore
+class RedisStore extends CacheStore implements AtomicCounter
 {
     public function __construct(
         protected Client $client,
@@ -65,6 +67,31 @@ class RedisStore extends CacheStore
                 $this->client->execute('DEL', ...$keys);
             }
         } while ($iterator !== '0');
+    }
+
+    public function getCounter(string $key): int
+    {
+        return (int) ($this->client->execute('GET', $this->getPrefixedKey($key)) ?? 0);
+    }
+
+    public function incrementCounter(string $key, int $ttl): int
+    {
+        if ($ttl < 1) {
+            throw new InvalidArgumentException('Counter TTL must be greater than zero.');
+        }
+
+        return (int) $this->client->execute(
+            'EVAL',
+            "local count = redis.call('INCR', KEYS[1]); redis.call('EXPIRE', KEYS[1], ARGV[1]); return count",
+            1,
+            $this->getPrefixedKey($key),
+            $ttl
+        );
+    }
+
+    public function resetCounter(string $key): void
+    {
+        $this->client->execute('DEL', $this->getPrefixedKey($key));
     }
 
     protected function getPrefixedKey(string $key): string

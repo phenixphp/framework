@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phenix\Auth\Console;
 
 use Phenix\Auth\PersonalAccessToken;
+use Phenix\Facades\Config;
 use Phenix\Util\Date;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Input\InputInterface;
@@ -37,11 +38,14 @@ class PurgeExpiredTokens extends Command
     {
         $now = Date::now()->toDateTimeString();
 
-        $count = PersonalAccessToken::query()
+        /** @var class-string<PersonalAccessToken> $tokenModel */
+        $tokenModel = Config::get('auth.tokens.model', PersonalAccessToken::class);
+
+        $count = $tokenModel::query()
             ->whereLessThan('expires_at', $now)
             ->count();
 
-        PersonalAccessToken::query()
+        $tokenModel::query()
             ->whereLessThan('expires_at', $now)
             ->delete();
 
