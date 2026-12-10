@@ -114,6 +114,7 @@ class FileStore extends CacheStore implements AtomicCounter
             $value,
             $expiresAt,
             $ttl,
+            $operation === 'counter' || $operation === 'increment' ? Config::get('app.previous_key') : null,
         );
 
         return Worker::submit($task)->await()->output();
