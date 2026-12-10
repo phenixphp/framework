@@ -142,7 +142,7 @@ class Worker
     {
         $stateManager = $this->queueManager->driver()->getStateManager();
 
-        $output?->writeln(sprintf(
+        $this->writeOutput($output, sprintf(
             '<info>Processing %s (queue=%s, attempt=%d)</info>',
             $task::class,
             $task->getQueueName() ?? 'default',
@@ -152,7 +152,7 @@ class Worker
         try {
             $result = $task->output();
         } catch (Throwable $exception) {
-            $output?->writeln(sprintf('<error>Fail processing of %s: %s</error>', $task::class, $exception->getMessage()));
+            $this->writeOutput($output, sprintf('<error>Fail processing of %s: %s</error>', $task::class, $exception->getMessage()));
 
             $this->handleFailedTask($task, $exception, $stateManager, $options);
 
@@ -166,11 +166,11 @@ class Worker
 
             $this->processedTasks++;
 
-            $output?->writeln(sprintf('<info>Processed %s</info>', $task::class));
+            $this->writeOutput($output, sprintf('<info>Processed %s</info>', $task::class));
         } else {
             $exception = new Exception($result->message() ?? 'Task failed');
 
-            $output?->writeln(sprintf('<error>Fail processing of %s: %s</error>', $task::class, $exception->getMessage()));
+            $this->writeOutput($output, sprintf('<error>Fail processing of %s: %s</error>', $task::class, $exception->getMessage()));
 
             $this->handleFailedTask($task, $exception, $stateManager, $options);
         }
@@ -186,7 +186,7 @@ class Worker
         $stateManager = $this->queueManager->driver()->getStateManager();
 
         foreach ($tasks as $task) {
-            $output?->writeln(sprintf(
+            $this->writeOutput($output, sprintf(
                 '<info>Processing %s (queue=%s, attempt=%d)</info>',
                 $task::class,
                 (string) $task->getQueueName(),
@@ -200,6 +200,8 @@ class Worker
                 $pool = App::make(WorkerPool::class);
 
                 $timeout = new TimeoutCancellation($task->getTimeout());
+
+                $task->captureEnvironment();
 
                 return $pool->submit($task, $timeout);
             },
@@ -217,7 +219,7 @@ class Worker
             if (isset($errors[$index])) {
                 $exception = $errors[$index];
 
-                $output?->writeln(sprintf('<error>danger: %s failed — %s</error>', $task::class, $exception->getMessage()));
+                $this->writeOutput($output, sprintf('<error>danger: %s failed — %s</error>', $task::class, $exception->getMessage()));
 
                 $this->handleFailedTask($task, $exception, $stateManager, $options);
 
@@ -231,11 +233,11 @@ class Worker
 
                 $this->processedTasks++;
 
-                $output?->writeln(sprintf('<info>success: %s processed</info>', $task::class));
+                $this->writeOutput($output, sprintf('<info>success: %s processed</info>', $task::class));
             } else {
                 $exception = new Exception($result->message() ?? 'Task failed');
 
-                $output?->writeln(sprintf('<error>danger: %s failed — %s</error>', $task::class, $exception->getMessage()));
+                $this->writeOutput($output, sprintf('<error>danger: %s failed — %s</error>', $task::class, $exception->getMessage()));
 
                 $this->handleFailedTask($task, $exception, $stateManager, $options);
             }
@@ -256,8 +258,22 @@ class Worker
 
         if ($task->getAttempts() < $maxTries) {
             $stateManager->retry($task, $options->retryDelay);
+            $driver = $this->queueManager->driver();
+
+            if ($driver instanceof ParallelQueue) {
+                $driver->requeue($task);
+            }
         } else {
             $stateManager->fail($task, $e);
+        }
+    }
+
+    private function writeOutput(OutputInterface|null $output, string $message): void
+    {
+        try {
+            $output?->writeln($message);
+        } catch (Throwable) {
+            // Console output must not interrupt task state transitions.
         }
     }
 

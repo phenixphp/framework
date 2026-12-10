@@ -37,6 +37,7 @@ class DatabaseTaskState implements TaskState
         $updated = $qb->table($this->table)
                 ->whereEqual('id', $taskId)
                 ->whereNull('reserved_at')
+                ->whereEqual('attempts', $task->getAttempts())
                 ->update([
                     'reserved_at' => $reservedUntil,
                     'attempts' => $task->getAttempts() + 1,
@@ -59,6 +60,9 @@ class DatabaseTaskState implements TaskState
 
         $qb->table($this->table)
                 ->whereEqual('id', $taskId)
+                ->whereEqual('attempts', $task->getAttempts())
+                ->whereNotNull('reserved_at')
+                ->whereGreaterThan('reserved_at', Date::now()->toDateTimeString())
                 ->delete();
     }
 
@@ -70,6 +74,9 @@ class DatabaseTaskState implements TaskState
 
         $qb->table($this->table)
                 ->whereEqual('id', $taskId)
+                ->whereEqual('attempts', $task->getAttempts())
+                ->whereNotNull('reserved_at')
+                ->whereGreaterThan('reserved_at', Date::now()->toDateTimeString())
                 ->update([
                     'reserved_at' => null,
                     'failed_at' => Date::now(),
@@ -92,6 +99,9 @@ class DatabaseTaskState implements TaskState
 
         $qb->table($this->table)
                 ->whereEqual('id', $taskId)
+                ->whereEqual('attempts', $task->getAttempts())
+                ->whereNotNull('reserved_at')
+                ->whereGreaterThan('reserved_at', Date::now()->toDateTimeString())
                 ->update([
                     'reserved_at' => null,
                     'available_at' => $availableAt,

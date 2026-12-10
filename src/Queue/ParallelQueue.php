@@ -60,6 +60,24 @@ class ParallelQueue extends Queue
         $this->enableProcessing();
     }
 
+    public function requeue(QueuableTask $task): void
+    {
+        parent::push($task);
+    }
+
+    public function pop(string|null $queueName = null): QueuableTask|null
+    {
+        $task = $this->getNextTask($queueName);
+
+        if ($task !== null && ! $this->stateManager->reserve($task)) {
+            parent::push($task);
+
+            return null;
+        }
+
+        return $task;
+    }
+
     /**
      * @return array<int, QueuableTask>
      */
@@ -68,19 +86,13 @@ class ParallelQueue extends Queue
         $reservedTasks = [];
 
         for ($i = 0; $i < $limit; $i++) {
-            $task = $this->getNextTask();
+            $task = $this->pop($queueName);
 
             if ($task === null) {
                 break;
             }
 
-            if ($this->stateManager->reserve($task)) {
-                $reservedTasks[] = $task;
-
-                continue;
-            }
-
-            parent::push($task);
+            $reservedTasks[] = $task;
         }
 
         return $reservedTasks;
@@ -170,7 +182,9 @@ class ParallelQueue extends Queue
             : $this->processSingle();
 
         if (empty($reservedTasks)) {
-            $this->disableProcessing();
+            if (! $this->hasDelayedTasks()) {
+                $this->disableProcessing();
+            }
 
             return;
         }
@@ -180,6 +194,8 @@ class ParallelQueue extends Queue
             $pool = App::make(WorkerPool::class);
 
             $timeout = new TimeoutCancellation($task->getTimeout());
+
+            $task->captureEnvironment();
 
             return $pool->submit($task, $timeout);
         }, $reservedTasks);
@@ -233,24 +249,20 @@ class ParallelQueue extends Queue
 
     private function processSingle(): array
     {
-        $task = $this->getNextTask();
+        $task = $this->pop();
 
         if ($task === null) {
             return [];
         }
 
-        if ($this->stateManager->reserve($task)) {
-            return [$task];
-        }
-
-        parent::push($task);
-
-        return [];
+        return [$task];
     }
 
-    private function getNextTask(): QueuableTask|null
+    private function getNextTask(string|null $queueName = null): QueuableTask|null
     {
-        if (parent::size() > 0 && $task = parent::pop()) {
+        $remaining = parent::size();
+
+        while ($remaining-- > 0 && $task = parent::pop($queueName)) {
             $taskId = $task->getTaskId();
             $state = $this->stateManager->getTaskState($taskId);
 
@@ -277,6 +289,19 @@ class ParallelQueue extends Queue
         foreach ($completedTasks as $index) {
             unset($this->runningTasks[$index]);
         }
+    }
+
+    private function hasDelayedTasks(): bool
+    {
+        foreach ($this->queue as $task) {
+            $state = $this->stateManager->getTaskState($task->getTaskId());
+
+            if (($state['available_at'] ?? 0) > time()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function handleTaskFailure(QueuableTask $task, string $message): void

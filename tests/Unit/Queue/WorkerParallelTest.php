@@ -55,6 +55,77 @@ it('retries a task when execution throws before returning a result', function ()
     (new Worker($manager))->runOnce('default', 'default', new WorkerOptions(retryDelay: 0));
 });
 
+it('requeues failed in-memory tasks and respects the retry delay and attempt limit', function (): void {
+    $task = $this->getMockBuilder(BasicQueuableTask::class)->onlyMethods(['output'])->getMock();
+
+    $task->expects($this->exactly(2))->method('output')->willReturn(Result::failure(message: 'failed'));
+
+    $queue = new ParallelQueue();
+    $queue->push($task);
+    $queue->stop();
+    $manager = $this->getMockBuilder(QueueManager::class)->disableOriginalConstructor()->getMock();
+    $manager->method('driver')->willReturn($queue);
+    $manager->method('pop')->willReturnCallback(fn ($name) => $queue->pop($name));
+    $worker = new Worker($manager);
+    $options = new WorkerOptions(maxTries: 2, retryDelay: 60);
+
+    $worker->runOnce('default', 'default', $options);
+
+    expect($task->getAttempts())->toBe(1);
+
+    expect($queue->size())->toBe(1);
+
+    expect($queue->pop('default'))->toBeNull();
+
+    $queue->getStateManager()->retry($task, 0);
+    $worker->runOnce('default', 'default', $options);
+
+    expect($task->getAttempts())->toBe(2);
+
+    expect($queue->size())->toBe(0);
+
+});
+
+it('handles failures even when console output throws', function (): void {
+    $task = $this->getMockBuilder(BasicQueuableTask::class)->onlyMethods(['output'])->getMock();
+    $task->method('output')->willThrowException(new RuntimeException('bootstrap failed'));
+    $state = $this->createMock(MemoryTaskState::class);
+
+    $state->expects($this->once())->method('retry')->with($task, 0);
+
+    $state->expects($this->once())->method('cleanupExpiredReservations');
+
+    $queue = new ParallelQueue(stateManager: $state);
+    $manager = $this->getMockBuilder(QueueManager::class)->disableOriginalConstructor()->getMock();
+    $manager->method('pop')->willReturn($task);
+    $manager->method('driver')->willReturn($queue);
+    $output = $this->createMock(OutputInterface::class);
+    $output->method('writeln')->willThrowException(new RuntimeException('console failed'));
+
+    (new Worker($manager))->runOnce('default', 'default', new WorkerOptions(retryDelay: 0), $output);
+});
+
+it('preserves the original terminal exception when console output throws', function (): void {
+    $exception = new RuntimeException('bootstrap failed');
+    $task = $this->getMockBuilder(BasicQueuableTask::class)->onlyMethods(['output'])->getMock();
+    $task->setAttempts(1);
+    $task->method('output')->willThrowException($exception);
+    $state = $this->createMock(MemoryTaskState::class);
+
+    $state->expects($this->once())->method('fail')->with($task, $exception);
+
+    $state->expects($this->once())->method('cleanupExpiredReservations');
+
+    $queue = new ParallelQueue(stateManager: $state);
+    $manager = $this->getMockBuilder(QueueManager::class)->disableOriginalConstructor()->getMock();
+    $manager->method('pop')->willReturn($task);
+    $manager->method('driver')->willReturn($queue);
+    $output = $this->createMock(OutputInterface::class);
+    $output->method('writeln')->willThrowException(new RuntimeException('console failed'));
+
+    (new Worker($manager))->runOnce('default', 'default', new WorkerOptions(maxTries: 1), $output);
+});
+
 it('handles a rejected execution and a successful execution in the same chunk', function (): void {
     $failed = new BasicQueuableTask();
     $successful = new BasicQueuableTask();
@@ -75,6 +146,39 @@ it('handles a rejected execution and a successful execution in the same chunk', 
     $this->app->swap(WorkerPool::class, $pool);
 
     (new Worker($manager))->runOnce('default', 'default', new WorkerOptions(chunkProcessing: true, retryDelay: 0));
+});
+
+it('retries rejected in-memory chunk tasks even when output fails', function (): void {
+    $task = new BasicQueuableTask();
+    $queue = new ParallelQueue();
+    $queue->push($task);
+    $queue->stop();
+    $manager = $this->getMockBuilder(QueueManager::class)->disableOriginalConstructor()->getMock();
+    $manager->method('driver')->willReturn($queue);
+    $manager->method('popChunk')->willReturnCallback(fn ($limit, $name) => $queue->popChunk($limit, $name));
+    $pool = $this->createMock(WorkerPool::class);
+    $pool->method('submit')->willReturnOnConsecutiveCalls(
+        new Execution($task, $this->getFakeChannel(), Future::error(new RuntimeException('failed'))),
+        new Execution($task, $this->getFakeChannel(), Future::complete(Result::success())),
+    );
+    $this->app->swap(WorkerPool::class, $pool);
+    $output = $this->createMock(OutputInterface::class);
+    $output->method('writeln')->willThrowException(new RuntimeException('console failed'));
+    $worker = new Worker($manager);
+    $options = new WorkerOptions(chunkProcessing: true, retryDelay: 0);
+
+    $worker->runOnce('default', 'default', $options, $output);
+
+    expect($task->getAttempts())->toBe(1);
+
+    expect($queue->size())->toBe(1);
+
+    $worker->runOnce('default', 'default', $options, $output);
+
+    expect($task->getAttempts())->toBe(2);
+
+    expect($queue->size())->toBe(0);
+
 });
 
 it('processes a successful task in long running process', function (): void {

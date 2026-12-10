@@ -9,11 +9,16 @@ use Amp\Parallel\Worker\Execution;
 use Amp\TimeoutCancellation;
 use Phenix\Facades\Worker;
 use Phenix\Tasks\Contracts\Task;
+use Phenix\Tasks\Task as AppTask;
 
 class WorkerPool extends AbstractWorker
 {
     protected function prepareTask(Task $parallelTask): Execution
     {
+        if ($parallelTask instanceof AppTask) {
+            $parallelTask->captureEnvironment();
+        }
+
         $timeout = new TimeoutCancellation($parallelTask->getTimeout());
 
         return Worker::submit($parallelTask, $timeout);
@@ -21,6 +26,10 @@ class WorkerPool extends AbstractWorker
 
     public static function submit(Task $parallelTask): Future
     {
+        if ($parallelTask instanceof AppTask) {
+            $parallelTask->captureEnvironment();
+        }
+
         $timeout = new TimeoutCancellation($parallelTask->getTimeout());
 
         $execution = Worker::submit($parallelTask, $timeout);

@@ -373,15 +373,23 @@ it('handles task failures gracefully', function (): void {
     // Wait for the first processing & retry scheduling
     delay(2.5);
 
-    // Verify that the queue still processing and can handle failures
-    $this->assertTrue($parallelQueue->isProcessing());
-    $this->assertSame(1, $parallelQueue->size()); // Task should have been removed after processing
+    try {
 
-    // Wait for follow-up attempts to finish and disable
-    delay(6.0);
+        $this->assertTrue($parallelQueue->isProcessing());
 
-    $this->assertFalse($parallelQueue->isProcessing());
-    $this->assertSame(0, $parallelQueue->size()); // Task should have been removed after processing
+        $deadline = microtime(true) + 20;
+
+        while ($parallelQueue->isProcessing() && microtime(true) < $deadline) {
+            delay(0.1);
+        }
+
+        $this->assertFalse($parallelQueue->isProcessing());
+
+        $this->assertSame(0, $parallelQueue->size());
+
+    } finally {
+        $parallelQueue->stop();
+    }
 });
 
 it('prevent reserve the same task in task state management', function (): void {
@@ -429,9 +437,18 @@ it('returns null when next available task is not available', function (): void {
     // Wait for the interval tick to run (configured as 2.0 seconds)
     delay(3.0);
 
-    // Since the task isn't available yet, the processor should disable itself and re-enqueue the task
-    $this->assertFalse($parallelQueue->isProcessing());
-    $this->assertSame(1, $parallelQueue->size());
+    try {
+        // A delayed task remains queued and the processor stays active for its retry.
+
+        $this->assertTrue($parallelQueue->isProcessing());
+
+        $this->assertSame(1, $parallelQueue->size());
+
+        $this->assertNull($parallelQueue->pop());
+
+    } finally {
+        $parallelQueue->stop();
+    }
 });
 
 it('re-enqueues the task when reservation fails inside getTaskChunk', function (): void {
@@ -465,10 +482,20 @@ it('process task in single mode', function (): void {
     $parallelQueue->push(new BasicQueuableTask());
     $parallelQueue->start();
 
-    delay(5.0);
+    try {
+        $deadline = microtime(true) + 20;
 
-    $this->assertFalse($parallelQueue->isProcessing());
-    $this->assertSame(0, $parallelQueue->size());
+        while ($parallelQueue->isProcessing() && microtime(true) < $deadline) {
+            delay(0.1);
+        }
+
+        $this->assertFalse($parallelQueue->isProcessing());
+
+        $this->assertSame(0, $parallelQueue->size());
+
+    } finally {
+        $parallelQueue->stop();
+    }
 });
 
 it('re-enqueues the task when reservation fails in single processing mode', function (): void {

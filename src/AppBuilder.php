@@ -13,6 +13,14 @@ class AppBuilder implements Buildable
     {
         $app = new App($path ?? dirname(__DIR__));
 
+        if ($env === null) {
+            putenv('PHENIX_ENV');
+            unset($_ENV['PHENIX_ENV']);
+        } else {
+            putenv("PHENIX_ENV={$env}");
+            $_ENV['PHENIX_ENV'] = $env;
+        }
+
         Environment::load('.env', $env);
 
         putenv('PHENIX_BASE_PATH=' . base_path());

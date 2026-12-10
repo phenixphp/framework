@@ -10,7 +10,6 @@ use Phenix\App;
 use Phenix\AppProxy;
 use Phenix\Exceptions\RuntimeException;
 use Phenix\Runtime\Config;
-use Phenix\Runtime\Environment;
 use Phenix\Runtime\ErrorHandling\GlobalErrorHandler;
 use Phenix\Runtime\Log;
 use PHPUnit\Framework\TestCase;
@@ -159,29 +158,93 @@ class RuntimeErrorHandlerTest extends TestCase
         }
     }
 
-    /** @test @runInSeparateProcess */
+    /** @test */
     public function itLoadsTheZeroEnvironmentFile(): void
     {
         $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'phenix-env-' . bin2hex(random_bytes(8));
         $variable = 'PHENIX_RUNTIME_ENV_FILE_TEST';
-        $original = [array_key_exists($variable, $_ENV), $_ENV[$variable] ?? null];
         mkdir($path);
         file_put_contents($path . DIRECTORY_SEPARATOR . '.env', "{$variable}=default\n");
         file_put_contents($path . DIRECTORY_SEPARATOR . '.env.0', "{$variable}=zero\n");
 
         try {
-            unset($_ENV[$variable]);
-            new App($path);
-            Environment::load(environment: '0');
-            self::assertSame('zero', $_ENV[$variable]);
+            $code = <<<'PHP'
+use Phenix\App;
+use Phenix\Runtime\Environment;
+
+require 'vendor/autoload.php';
+unset($_ENV['PHENIX_RUNTIME_ENV_FILE_TEST']);
+new App($argv[1]);
+Environment::load(environment: '0');
+echo $_ENV['PHENIX_RUNTIME_ENV_FILE_TEST'];
+PHP;
+            $command = escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' ' . escapeshellarg($path);
+            exec($command, $output, $status);
+
+            self::assertSame(0, $status);
+
+            self::assertSame(['zero'], $output);
+
         } finally {
-            if ($original[0]) {
-                $_ENV[$variable] = $original[1];
-            } else {
-                unset($_ENV[$variable]);
-            }
             unlink($path . DIRECTORY_SEPARATOR . '.env');
             unlink($path . DIRECTORY_SEPARATOR . '.env.0');
+            rmdir($path);
+        }
+    }
+
+    /** @test */
+    public function itUsesTheSelectedEnvironmentInReusedTaskProcesses(): void
+    {
+        $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'phenix-task-env-' . bin2hex(random_bytes(8));
+        mkdir($path . DIRECTORY_SEPARATOR . 'config', 0777, true);
+        file_put_contents($path . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'app.php', '<?php return ["debug" => false, "providers" => []];');
+        file_put_contents($path . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'logging.php', '<?php return ["default" => "stream"];');
+        file_put_contents($path . DIRECTORY_SEPARATOR . '.env', "PHENIX_SELECTOR_TEST=default\n");
+        file_put_contents($path . DIRECTORY_SEPARATOR . '.env.0', "PHENIX_SELECTOR_TEST=zero\n");
+        $code = <<<'PHP'
+use Phenix\AppBuilder;
+use Tests\Internal\FakeCancellation;
+use Tests\Internal\FakeChannel;
+use Tests\Unit\Tasks\Internal\BasicTask;
+
+require 'vendor/autoload.php';
+$path = $argv[1];
+$channel = new FakeChannel();
+$cancellation = new FakeCancellation();
+AppBuilder::build($path, null);
+unset($_ENV['PHENIX_SELECTOR_TEST'], $_SERVER['PHENIX_SELECTOR_TEST']);
+foreach (['0', null, ''] as $selector) {
+    if ($selector === null) {
+        putenv('PHENIX_ENV');
+    } else {
+        putenv("PHENIX_ENV={$selector}");
+    }
+    $task = new BasicTask();
+    $task->captureEnvironment();
+    $task->run($channel, $cancellation);
+    echo $_ENV['PHENIX_SELECTOR_TEST'], "\n";
+}
+PHP;
+
+        try {
+            $command = escapeshellarg(PHP_BINARY) . ' -r ' . escapeshellarg($code) . ' ' . escapeshellarg($path);
+            exec($command, $output, $status);
+
+            self::assertSame(0, $status);
+
+            self::assertSame(['zero', 'default', 'default'], $output);
+        } finally {
+            unlink($path . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'app.php');
+            unlink($path . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'logging.php');
+            unlink($path . DIRECTORY_SEPARATOR . '.env');
+            unlink($path . DIRECTORY_SEPARATOR . '.env.0');
+            rmdir($path . DIRECTORY_SEPARATOR . 'config');
+            @unlink($path . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'logs' . DIRECTORY_SEPARATOR . 'phenix.log');
+            @rmdir($path . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'logs');
+            @unlink($path . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'framework' . DIRECTORY_SEPARATOR . 'cache' . DIRECTORY_SEPARATOR . 'packages.php');
+            @rmdir($path . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'framework' . DIRECTORY_SEPARATOR . 'cache');
+            @rmdir($path . DIRECTORY_SEPARATOR . 'storage' . DIRECTORY_SEPARATOR . 'framework');
+            @rmdir($path . DIRECTORY_SEPARATOR . 'storage');
             rmdir($path);
         }
     }
@@ -190,12 +253,14 @@ class RuntimeErrorHandlerTest extends TestCase
     public function itPreservesErrorsWhenFallbackLoggingIsUnavailable(): void
     {
         $code = <<<'PHP'
+use Phenix\Runtime\ErrorHandling\GlobalErrorHandler;
+
 require 'vendor/autoload.php';
 set_exception_handler(function (Throwable $e): void { echo 'delegated:', $e->getMessage(), "\n"; });
-Phenix\Runtime\ErrorHandling\GlobalErrorHandler::register();
-Phenix\Runtime\ErrorHandling\GlobalErrorHandler::handleException(new RuntimeException('original exception'));
+GlobalErrorHandler::register();
+GlobalErrorHandler::handleException(new RuntimeException('original exception'));
 try {
-    Phenix\Runtime\ErrorHandling\GlobalErrorHandler::handleError(E_WARNING, 'original warning', __FILE__, __LINE__);
+    GlobalErrorHandler::handleError(E_WARNING, 'original warning', __FILE__, __LINE__);
 } catch (ErrorException $e) {
     echo 'caught:', $e->getMessage(), "\n";
 }
