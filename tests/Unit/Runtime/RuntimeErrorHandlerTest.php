@@ -5,16 +5,16 @@ declare(strict_types=1);
 namespace Tests\Unit\Runtime;
 
 use Closure;
-use Throwable;
-use Phenix\App;
 use ErrorException;
+use Phenix\App;
 use Phenix\AppProxy;
-use Phenix\Runtime\Log;
-use ReflectionFunction;
-use Phenix\Runtime\Config;
-use PHPUnit\Framework\TestCase;
 use Phenix\Exceptions\RuntimeException;
+use Phenix\Runtime\Config;
 use Phenix\Runtime\ErrorHandling\GlobalErrorHandler;
+use Phenix\Runtime\Log;
+use PHPUnit\Framework\TestCase;
+use ReflectionFunction;
+use Throwable;
 
 class RuntimeErrorHandlerTest extends TestCase
 {
