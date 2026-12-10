@@ -35,6 +35,8 @@ class FileCacheOperation implements Task
         private string|null $value = null,
         private int|null $expiresAt = null,
         private int $ttl = 0,
+        #[SensitiveParameter]
+        private string|null $previousKey = null,
     ) {
     }
 
@@ -163,23 +165,10 @@ class FileCacheOperation implements Task
 
         $expiresAt = $data['expires_at'];
 
-        $validMac = hash_equals($this->mac($data['value'], $expiresAt), $data['mac']);
+        $validMac = $this->validMac($data['value'], $expiresAt, $data['mac'], $this->key);
 
-        if (! $validMac) {
-            // Entries written by older versions used the encoded application key.
-            $legacyMac = hash_hmac('sha256', "{$data['value']}|" . ($expiresAt ?? 'forever'), $this->key);
-            $validMac = hash_equals($legacyMac, $data['mac']);
-        }
-
-        if (! $validMac && strlen($this->key) === SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES) {
-            try {
-                // A previous version decoded unprefixed 32-byte keys before signing.
-                $legacyKey = Bin2Base64::decode($this->key);
-                $legacyMac = hash_hmac('sha256', "{$data['value']}|" . ($expiresAt ?? 'forever'), $legacyKey);
-                $validMac = hash_equals($legacyMac, $data['mac']);
-            } catch (InvalidArgumentException|SodiumException) {
-                // Raw keys do not need to be valid Base64.
-            }
+        if (! $validMac && $counter && ! empty($this->previousKey) && AppKey::decode($this->previousKey) !== '') {
+            $validMac = $this->validMac($data['value'], $expiresAt, $data['mac'], $this->previousKey);
         }
 
         if (! $validMac) {
@@ -192,6 +181,29 @@ class FileCacheOperation implements Task
         }
 
         return $data['value'];
+    }
+
+    private function validMac(string $value, int|null $expiresAt, string $mac, #[SensitiveParameter] string $key): bool
+    {
+        $message = "{$value}|" . ($expiresAt ?? 'forever');
+        $valid = hash_equals(hash_hmac('sha256', $message, AppKey::decode($key)), $mac);
+
+        if (! $valid) {
+            // Entries written by older versions used the encoded application key.
+            $valid = hash_equals(hash_hmac('sha256', $message, $key), $mac);
+        }
+
+        if (! $valid && strlen($key) === SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES) {
+            try {
+                // A previous version decoded unprefixed 32-byte keys before signing.
+                $legacyKey = Bin2Base64::decode($key);
+                $valid = hash_equals(hash_hmac('sha256', $message, $legacyKey), $mac);
+            } catch (InvalidArgumentException|SodiumException) {
+                // Raw keys do not need to be valid Base64.
+            }
+        }
+
+        return $valid;
     }
 
     private function isInvalidPayload(mixed $data): bool
