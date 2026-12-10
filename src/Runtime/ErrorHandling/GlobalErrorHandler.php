@@ -119,7 +119,12 @@ class GlobalErrorHandler
             report($exception, $context);
         } catch (Throwable) {
             $class = $exception::class;
-            @error_log("Failed to report {$class}: {$exception->getMessage()}");
+
+            try {
+                @error_log("Failed to report {$class}");
+            } catch (Throwable) {
+                // Reporting must never replace the original error.
+            }
         }
     }
 }

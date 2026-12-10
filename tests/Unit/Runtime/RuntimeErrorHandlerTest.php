@@ -10,11 +10,14 @@ use Phenix\App;
 use Phenix\AppProxy;
 use Phenix\Exceptions\RuntimeException;
 use Phenix\Runtime\Config;
+use Phenix\Runtime\Environment;
 use Phenix\Runtime\ErrorHandling\GlobalErrorHandler;
 use Phenix\Runtime\Log;
 use PHPUnit\Framework\TestCase;
 use ReflectionFunction;
 use Throwable;
+
+use function array_key_exists;
 
 class RuntimeErrorHandlerTest extends TestCase
 {
@@ -63,6 +66,10 @@ class RuntimeErrorHandlerTest extends TestCase
             self::assertSame('startup failure', $exception->getMessage());
             self::assertSame($reporting, error_reporting());
             self::assertSame($displayErrors, ini_get('display_errors'));
+        } finally {
+            GlobalErrorHandler::restore();
+            error_reporting($reporting);
+            ini_set('display_errors', $displayErrors);
         }
     }
 
@@ -84,15 +91,18 @@ class RuntimeErrorHandlerTest extends TestCase
         $proxy = new AppProxy($app);
         $reporting = error_reporting();
         $displayErrors = ini_get('display_errors');
-        $proxy->run();
-
         try {
+            $proxy->run();
             $proxy->stop();
             self::fail('Expected stop failure');
         } catch (RuntimeException $exception) {
             self::assertSame('stop failure', $exception->getMessage());
             self::assertSame($reporting, error_reporting());
             self::assertSame($displayErrors, ini_get('display_errors'));
+        } finally {
+            GlobalErrorHandler::restore();
+            error_reporting($reporting);
+            ini_set('display_errors', $displayErrors);
         }
     }
 
@@ -110,15 +120,26 @@ class RuntimeErrorHandlerTest extends TestCase
         $reporting = error_reporting();
         $displayErrors = ini_get('display_errors');
 
-        $proxy->run();
+        try {
+            $proxy->run();
 
-        self::assertSame($reporting, error_reporting());
-        self::assertSame($displayErrors, ini_get('display_errors'));
+            self::assertSame($reporting, error_reporting());
+            self::assertSame($displayErrors, ini_get('display_errors'));
+        } finally {
+            GlobalErrorHandler::restore();
+            error_reporting($reporting);
+            ini_set('display_errors', $displayErrors);
+        }
     }
 
     /** @test */
     public function itPreservesEnvironmentValues(): void
     {
+        $original = [];
+        foreach (['PHENIX_RUNTIME_ZERO', 'PHENIX_RUNTIME_EMPTY'] as $key) {
+            $original[$key] = [array_key_exists($key, $_ENV), $_ENV[$key] ?? null];
+        }
+
         $_ENV['PHENIX_RUNTIME_ZERO'] = '0';
         $_ENV['PHENIX_RUNTIME_EMPTY'] = '';
 
@@ -127,8 +148,62 @@ class RuntimeErrorHandlerTest extends TestCase
             self::assertSame('', env('PHENIX_RUNTIME_EMPTY'));
             self::assertSame('default', env('PHENIX_RUNTIME_MISSING', fn () => 'default'));
         } finally {
-            unset($_ENV['PHENIX_RUNTIME_ZERO'], $_ENV['PHENIX_RUNTIME_EMPTY']);
+            foreach ($original as $key => [$exists, $value]) {
+                if ($exists) {
+                    $_ENV[$key] = $value;
+                } else {
+                    unset($_ENV[$key]);
+                }
+            }
         }
+    }
+
+    /** @test @runInSeparateProcess */
+    public function itLoadsTheZeroEnvironmentFile(): void
+    {
+        $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'phenix-env-' . bin2hex(random_bytes(8));
+        $variable = 'PHENIX_RUNTIME_ENV_FILE_TEST';
+        $original = [array_key_exists($variable, $_ENV), $_ENV[$variable] ?? null];
+        mkdir($path);
+        file_put_contents($path . DIRECTORY_SEPARATOR . '.env', "{$variable}=default\n");
+        file_put_contents($path . DIRECTORY_SEPARATOR . '.env.0', "{$variable}=zero\n");
+
+        try {
+            unset($_ENV[$variable]);
+            new App($path);
+            Environment::load(environment: '0');
+            self::assertSame('zero', $_ENV[$variable]);
+        } finally {
+            if ($original[0]) {
+                $_ENV[$variable] = $original[1];
+            } else {
+                unset($_ENV[$variable]);
+            }
+            unlink($path . DIRECTORY_SEPARATOR . '.env');
+            unlink($path . DIRECTORY_SEPARATOR . '.env.0');
+            rmdir($path);
+        }
+    }
+
+    /** @test */
+    public function itPreservesErrorsWhenFallbackLoggingIsUnavailable(): void
+    {
+        $code = <<<'PHP'
+require 'vendor/autoload.php';
+set_exception_handler(function (Throwable $e): void { echo 'delegated:', $e->getMessage(), "\n"; });
+Phenix\Runtime\ErrorHandling\GlobalErrorHandler::register();
+Phenix\Runtime\ErrorHandling\GlobalErrorHandler::handleException(new RuntimeException('original exception'));
+try {
+    Phenix\Runtime\ErrorHandling\GlobalErrorHandler::handleError(E_WARNING, 'original warning', __FILE__, __LINE__);
+} catch (ErrorException $e) {
+    echo 'caught:', $e->getMessage(), "\n";
+}
+PHP;
+        $command = escapeshellarg(PHP_BINARY) . ' -d disable_functions=error_log -r ' . escapeshellarg($code);
+        exec($command, $output, $status);
+
+        self::assertSame(0, $status);
+        self::assertSame(['delegated:original exception', 'caught:original warning'], $output);
     }
 
     /** @test */
