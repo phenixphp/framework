@@ -91,6 +91,7 @@ class RuntimeErrorHandlerTest extends TestCase
         $proxy = new AppProxy($app);
         $reporting = error_reporting();
         $displayErrors = ini_get('display_errors');
+
         try {
             $proxy->run();
             $proxy->stop();
