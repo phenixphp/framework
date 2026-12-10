@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use Amp\Future;
+use Amp\Parallel\Worker\Execution;
+use Amp\Parallel\Worker\WorkerPool;
 use Phenix\Facades\Config;
 use Phenix\Queue\Constants\QueueDriver;
 use Phenix\Queue\ParallelQueue;
@@ -11,6 +14,7 @@ use Phenix\Queue\Worker;
 use Phenix\Queue\WorkerOptions;
 use Phenix\Runtime\Log;
 use Phenix\Tasks\QueuableTask;
+use Phenix\Tasks\Result;
 use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Output\OutputInterface;
 use Tests\Unit\Tasks\Internal\BadTask;
@@ -33,6 +37,44 @@ it('processes a successful task', function (): void {
     $worker = new Worker($queueManager);
 
     $worker->runOnce('default', 'default', new WorkerOptions());
+});
+
+it('retries a task when execution throws before returning a result', function (): void {
+    $task = $this->getMockBuilder(BasicQueuableTask::class)->onlyMethods(['output'])->getMock();
+    $task->method('output')->willThrowException(new RuntimeException('bootstrap failed'));
+    $state = $this->createMock(MemoryTaskState::class);
+    $state->expects($this->once())->method('retry')->with($task, 0);
+    $state->expects($this->once())->method('cleanupExpiredReservations');
+
+    $queue = new ParallelQueue(stateManager: $state);
+
+    $manager = $this->getMockBuilder(QueueManager::class)->disableOriginalConstructor()->getMock();
+    $manager->method('pop')->willReturn($task);
+    $manager->method('driver')->willReturn($queue);
+
+    (new Worker($manager))->runOnce('default', 'default', new WorkerOptions(retryDelay: 0));
+});
+
+it('handles a rejected execution and a successful execution in the same chunk', function (): void {
+    $failed = new BasicQueuableTask();
+    $successful = new BasicQueuableTask();
+    $error = new RuntimeException('bootstrap failed');
+    $state = $this->createMock(MemoryTaskState::class);
+    $state->expects($this->once())->method('retry')->with($failed, 0);
+    $state->expects($this->once())->method('complete')->with($successful);
+    $state->expects($this->once())->method('cleanupExpiredReservations');
+    $queue = new ParallelQueue(stateManager: $state);
+    $manager = $this->getMockBuilder(QueueManager::class)->disableOriginalConstructor()->getMock();
+    $manager->method('popChunk')->willReturn([$failed, $successful]);
+    $manager->method('driver')->willReturn($queue);
+    $pool = $this->createMock(WorkerPool::class);
+    $pool->method('submit')->willReturnOnConsecutiveCalls(
+        new Execution($failed, $this->getFakeChannel(), Future::error($error)),
+        new Execution($successful, $this->getFakeChannel(), Future::complete(Result::success())),
+    );
+    $this->app->swap(WorkerPool::class, $pool);
+
+    (new Worker($manager))->runOnce('default', 'default', new WorkerOptions(chunkProcessing: true, retryDelay: 0));
 });
 
 it('processes a successful task in long running process', function (): void {

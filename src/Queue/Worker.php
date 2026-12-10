@@ -18,6 +18,8 @@ use Phenix\Tasks\Result;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
+use function sprintf;
+
 class Worker
 {
     protected bool $shouldQuit = false;
@@ -147,7 +149,17 @@ class Worker
             $task->getAttempts(),
         ));
 
-        $result = $task->output();
+        try {
+            $result = $task->output();
+        } catch (Throwable $exception) {
+            $output?->writeln(sprintf('<error>Fail processing of %s: %s</error>', $task::class, $exception->getMessage()));
+
+            $this->handleFailedTask($task, $exception, $stateManager, $options);
+
+            $stateManager->cleanupExpiredReservations();
+
+            return;
+        }
 
         if ($result->isSuccess()) {
             $stateManager->complete($task);
@@ -194,14 +206,25 @@ class Worker
             $tasks
         );
 
-        /** @var array<int, Result> $results */
-        $results = Future\await(array_map(
+        /** @var array{array<int, Throwable>, array<int, Result>} $settled */
+        $settled = Future\awaitAll(array_map(
             fn (ParallelWorker\Execution $e): Future => $e->getFuture(),
             $executions,
         ));
+        [$errors, $results] = $settled;
 
-        foreach ($results as $index => $result) {
-            $task = $tasks[$index];
+        foreach ($tasks as $index => $task) {
+            if (isset($errors[$index])) {
+                $exception = $errors[$index];
+
+                $output?->writeln(sprintf('<error>danger: %s failed — %s</error>', $task::class, $exception->getMessage()));
+
+                $this->handleFailedTask($task, $exception, $stateManager, $options);
+
+                continue;
+            }
+
+            $result = $results[$index];
 
             if ($result->isSuccess()) {
                 $stateManager->complete($task);
