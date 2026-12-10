@@ -19,6 +19,7 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION', static fn (): string => 'mysql'),
             'table' => env('DB_QUEUE_TABLE', static fn (): string => 'tasks'),
             'queue' => env('DB_QUEUE', static fn (): string => 'default'),
+            'retry_after' => env('DB_QUEUE_RETRY_AFTER', static fn (): int => 90),
         ],
 
         'redis' => [

@@ -208,25 +208,24 @@ class Worker
             $tasks
         );
 
-        /** @var array{array<int, Throwable>, array<int, Result>} $settled */
-        $settled = Future\awaitAll(array_map(
+        $futures = array_map(
             fn (ParallelWorker\Execution $e): Future => $e->getFuture(),
             $executions,
-        ));
-        [$errors, $results] = $settled;
+        );
 
-        foreach ($tasks as $index => $task) {
-            if (isset($errors[$index])) {
-                $exception = $errors[$index];
+        foreach (Future::iterate($futures) as $index => $future) {
+            $task = $tasks[$index];
 
+            try {
+                /** @var Result $result */
+                $result = $future->await();
+            } catch (Throwable $exception) {
                 $this->writeOutput($output, sprintf('<error>danger: %s failed — %s</error>', $task::class, $exception->getMessage()));
 
                 $this->handleFailedTask($task, $exception, $stateManager, $options);
 
                 continue;
             }
-
-            $result = $results[$index];
 
             if ($result->isSuccess()) {
                 $stateManager->complete($task);

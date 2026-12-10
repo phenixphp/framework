@@ -19,6 +19,24 @@ beforeEach(function (): void {
     Config::set('queue.default', QueueDriver::PARALLEL->value);
 });
 
+it('continues to a ready task after a reservation conflict', function (): void {
+    $queue = new ParallelQueue();
+    $first = new BasicQueuableTask();
+    $second = new BasicQueuableTask();
+    $queue->push($first);
+    $queue->push($first);
+    $queue->push($second);
+    $queue->stop();
+
+    expect($queue->pop())->toBe($first);
+
+    expect($queue->popChunk(2))->toBe([$second]);
+
+    expect($queue->size())->toBe(1);
+
+    expect($queue->pop())->toBeNull();
+});
+
 afterEach(function (): void {
     $driver = Queue::driver();
 

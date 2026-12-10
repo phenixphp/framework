@@ -15,10 +15,11 @@ class AppBuilder implements Buildable
 
         if ($env === null) {
             putenv('PHENIX_ENV');
-            unset($_ENV['PHENIX_ENV']);
+            unset($_ENV['PHENIX_ENV'], $_SERVER['PHENIX_ENV']);
         } else {
             putenv("PHENIX_ENV={$env}");
             $_ENV['PHENIX_ENV'] = $env;
+            $_SERVER['PHENIX_ENV'] = $env;
         }
 
         Environment::load('.env', $env);

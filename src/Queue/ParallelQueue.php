@@ -67,15 +67,7 @@ class ParallelQueue extends Queue
 
     public function pop(string|null $queueName = null): QueuableTask|null
     {
-        $task = $this->getNextTask($queueName);
-
-        if ($task !== null && ! $this->stateManager->reserve($task)) {
-            parent::push($task);
-
-            return null;
-        }
-
-        return $task;
+        return $this->getNextTask($queueName);
     }
 
     /**
@@ -266,7 +258,7 @@ class ParallelQueue extends Queue
             $taskId = $task->getTaskId();
             $state = $this->stateManager->getTaskState($taskId);
 
-            if ($state === null || ($state['available_at'] ?? 0) <= time()) {
+            if (($state === null || ($state['available_at'] ?? 0) <= time()) && $this->stateManager->reserve($task)) {
                 return $task;
             }
 

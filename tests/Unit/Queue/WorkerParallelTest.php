@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Amp\DeferredFuture;
 use Amp\Future;
 use Amp\Parallel\Worker\Execution;
 use Amp\Parallel\Worker\WorkerPool;
@@ -146,6 +147,36 @@ it('handles a rejected execution and a successful execution in the same chunk', 
     $this->app->swap(WorkerPool::class, $pool);
 
     (new Worker($manager))->runOnce('default', 'default', new WorkerOptions(chunkProcessing: true, retryDelay: 0));
+});
+
+it('acknowledges each completed task without waiting for the rest of the chunk', function (): void {
+    $fast = new BasicQueuableTask();
+    $slow = new BasicQueuableTask();
+    $pending = new DeferredFuture();
+    $state = $this->createMock(MemoryTaskState::class);
+
+    $state->expects($this->exactly(2))->method('complete')->willReturnCallback(function ($task) use ($fast, $pending): void {
+        if ($task === $fast) {
+            expect($pending->getFuture()->isComplete())->toBeFalse();
+
+            $pending->complete(Result::success());
+        }
+    });
+
+    $state->expects($this->once())->method('cleanupExpiredReservations');
+
+    $queue = new ParallelQueue(stateManager: $state);
+    $manager = $this->getMockBuilder(QueueManager::class)->disableOriginalConstructor()->getMock();
+    $manager->method('popChunk')->willReturn([$fast, $slow]);
+    $manager->method('driver')->willReturn($queue);
+    $pool = $this->createMock(WorkerPool::class);
+    $pool->method('submit')->willReturnOnConsecutiveCalls(
+        new Execution($fast, $this->getFakeChannel(), Future::complete(Result::success())),
+        new Execution($slow, $this->getFakeChannel(), $pending->getFuture()),
+    );
+    $this->app->swap(WorkerPool::class, $pool);
+
+    (new Worker($manager))->runOnce('default', 'default', new WorkerOptions(chunkProcessing: true));
 });
 
 it('retries rejected in-memory chunk tasks even when output fails', function (): void {

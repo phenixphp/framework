@@ -199,8 +199,8 @@ PHP;
         mkdir($path . DIRECTORY_SEPARATOR . 'config', 0777, true);
         file_put_contents($path . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'app.php', '<?php return ["debug" => false, "providers" => []];');
         file_put_contents($path . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'logging.php', '<?php return ["default" => "stream"];');
-        file_put_contents($path . DIRECTORY_SEPARATOR . '.env', "PHENIX_SELECTOR_TEST=default\n");
-        file_put_contents($path . DIRECTORY_SEPARATOR . '.env.0', "PHENIX_SELECTOR_TEST=zero\n");
+        file_put_contents($path . DIRECTORY_SEPARATOR . '.env', "PHENIX_ENV=fromfile\nPHENIX_SELECTOR_TEST=default\n");
+        file_put_contents($path . DIRECTORY_SEPARATOR . '.env.0', "PHENIX_SELECTOR_TEST=zero\nPHENIX_INTERPOLATION=\${PHENIX_ENV}\n");
         $code = <<<'PHP'
 use Phenix\AppBuilder;
 use Tests\Internal\FakeCancellation;
@@ -211,7 +211,10 @@ require 'vendor/autoload.php';
 $path = $argv[1];
 $channel = new FakeChannel();
 $cancellation = new FakeCancellation();
+$_SERVER['PHENIX_ENV'] = 'stale';
+$_ENV['PHENIX_ENV'] = 'stale';
 AppBuilder::build($path, null);
+echo $_ENV['PHENIX_ENV'], "\n";
 unset($_ENV['PHENIX_SELECTOR_TEST'], $_SERVER['PHENIX_SELECTOR_TEST']);
 foreach (['0', null, ''] as $selector) {
     if ($selector === null) {
@@ -221,8 +224,13 @@ foreach (['0', null, ''] as $selector) {
     }
     $task = new BasicTask();
     $task->captureEnvironment();
+    $_SERVER['PHENIX_ENV'] = 'stale';
     $task->run($channel, $cancellation);
     echo $_ENV['PHENIX_SELECTOR_TEST'], "\n";
+    echo $_SERVER['PHENIX_ENV'] ?? 'cleared', "\n";
+    if ($selector === '0') {
+        echo $_ENV['PHENIX_INTERPOLATION'], "\n";
+    }
 }
 PHP;
 
@@ -232,7 +240,7 @@ PHP;
 
             self::assertSame(0, $status);
 
-            self::assertSame(['zero', 'default', 'default'], $output);
+            self::assertSame(['fromfile', 'zero', '0', '0', 'default', 'fromfile', 'default', ''], $output);
         } finally {
             unlink($path . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'app.php');
             unlink($path . DIRECTORY_SEPARATOR . 'config' . DIRECTORY_SEPARATOR . 'logging.php');

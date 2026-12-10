@@ -62,7 +62,6 @@ class DatabaseTaskState implements TaskState
                 ->whereEqual('id', $taskId)
                 ->whereEqual('attempts', $task->getAttempts())
                 ->whereNotNull('reserved_at')
-                ->whereGreaterThan('reserved_at', Date::now()->toDateTimeString())
                 ->delete();
     }
 
@@ -76,7 +75,6 @@ class DatabaseTaskState implements TaskState
                 ->whereEqual('id', $taskId)
                 ->whereEqual('attempts', $task->getAttempts())
                 ->whereNotNull('reserved_at')
-                ->whereGreaterThan('reserved_at', Date::now()->toDateTimeString())
                 ->update([
                     'reserved_at' => null,
                     'failed_at' => Date::now(),
@@ -101,7 +99,6 @@ class DatabaseTaskState implements TaskState
                 ->whereEqual('id', $taskId)
                 ->whereEqual('attempts', $task->getAttempts())
                 ->whereNotNull('reserved_at')
-                ->whereGreaterThan('reserved_at', Date::now()->toDateTimeString())
                 ->update([
                     'reserved_at' => null,
                     'available_at' => $availableAt,

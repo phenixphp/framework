@@ -117,7 +117,8 @@ class QueueManager
         return new DatabaseQueue(
             connection: $config['connection'] ?? DatabaseDriver::MYSQL->value,
             queueName: $config['queue'] ?? 'default',
-            table: $config['table'] ?? 'tasks'
+            table: $config['table'] ?? 'tasks',
+            retryAfter: (int) ($config['retry_after'] ?? 90)
         );
     }
 

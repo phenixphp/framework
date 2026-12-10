@@ -18,7 +18,8 @@ class DatabaseQueue extends Queue
         protected string $connection,
         protected string|null $queueName = 'default',
         protected string $table = 'tasks',
-        DatabaseTaskState|null $stateManager = null
+        DatabaseTaskState|null $stateManager = null,
+        protected int $retryAfter = 90
     ) {
         parent::__construct($queueName);
 
@@ -92,7 +93,7 @@ class DatabaseQueue extends Queue
             $task->setTaskId($queuedTask['id']);
             $task->setAttempts($queuedTask['attempts']);
 
-            return $this->stateManager->reserve($task) ? $task : null;
+            return $this->stateManager->reserve($task, $this->retryAfter) ? $task : null;
         });
     }
 
