@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phenix\Database\Concerns\Query;
 
+use Amp\Postgres\PostgresTransaction;
 use Amp\Sql\SqlConnection;
 use Amp\Sql\SqlResult;
 use Amp\Sql\SqlTransaction;
@@ -37,7 +38,11 @@ trait HasTransaction
         } catch (Throwable $e) {
             report($e);
 
-            $this->transaction->rollBack();
+            try {
+                $this->transaction->rollBack();
+            } catch (Throwable $rollbackException) {
+                report($rollbackException);
+            }
 
             throw $e;
         } finally {
@@ -88,7 +93,14 @@ trait HasTransaction
 
     protected function exec(string $dml, array $params = []): SqlResult
     {
-        return $this->getExecutor()->prepare($dml)->execute($params);
+        $executor = $this->getExecutor();
+
+        if ($executor instanceof PostgresTransaction) {
+            // Avoid asynchronous DEALLOCATE on statements released while a transaction is aborted.
+            return $executor->execute($dml, $params);
+        }
+
+        return $executor->prepare($dml)->execute($params);
     }
 
     protected function getExecutor(): SqlTransaction|SqlConnection
