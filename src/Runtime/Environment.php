@@ -12,7 +12,7 @@ class Environment
     public static function load(string|null $fileName = null, string|null $environment = null): void
     {
         $fileName ??= '.env';
-        $fileName .= $environment ? ".{$environment}" : '';
+        $fileName .= $environment !== null && $environment !== '' ? ".{$environment}" : '';
         $fileNamePath = Str::finish(base_path(), DIRECTORY_SEPARATOR) . $fileName;
 
         if (file_exists($fileNamePath)) {

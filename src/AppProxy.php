@@ -9,30 +9,37 @@ use Phenix\Facades\Config;
 use Phenix\Runtime\ErrorHandling\GlobalErrorHandler;
 use Throwable;
 
+use function array_key_exists;
+
 class AppProxy implements AppContract
 {
     private bool $testingMode;
+
+    private int|null $previousErrorReporting = null;
+
+    private array $previousErrorSettings = [];
 
     public function __construct(
         private App $app
     ) {
         $this->testingMode = false;
+        $this->app->onStop($this->restoreErrorReporting(...));
     }
 
     public function run(): void
     {
-        $this->configureErrorReporting();
-
-        GlobalErrorHandler::register();
-
-        if ($this->testingMode) {
-            $this->app->disableSignalTrapping();
-        }
-
         try {
+            $this->configureErrorReporting();
+
+            GlobalErrorHandler::register();
+
+            if ($this->testingMode) {
+                $this->app->disableSignalTrapping();
+            }
+
             $this->app->run();
         } catch (Throwable $exception) {
-            GlobalErrorHandler::restore();
+            $this->restoreErrorReporting();
 
             throw $exception;
         }
@@ -40,9 +47,11 @@ class AppProxy implements AppContract
 
     public function stop(): void
     {
-        $this->app->stop();
-
-        GlobalErrorHandler::restore();
+        try {
+            $this->app->stop();
+        } finally {
+            $this->restoreErrorReporting();
+        }
     }
 
     public function swap(string $key, object $concrete): void
@@ -64,6 +73,14 @@ class AppProxy implements AppContract
 
     private function configureErrorReporting(): void
     {
+        $this->previousErrorReporting ??= error_reporting();
+
+        foreach (['display_errors', 'display_startup_errors', 'log_errors'] as $setting) {
+            if (! array_key_exists($setting, $this->previousErrorSettings)) {
+                $this->previousErrorSettings[$setting] = ini_get($setting);
+            }
+        }
+
         $debug = Config::get('app.debug') === true;
 
         error_reporting(E_ALL);
@@ -73,5 +90,25 @@ class AppProxy implements AppContract
         if ($debug) {
             ini_set('log_errors', '1');
         }
+    }
+
+    private function restoreErrorReporting(): void
+    {
+        if ($this->previousErrorReporting === null) {
+            return;
+        }
+
+        GlobalErrorHandler::restore();
+
+        error_reporting($this->previousErrorReporting);
+        $this->previousErrorReporting = null;
+
+        foreach ($this->previousErrorSettings as $setting => $value) {
+            if ($value !== false) {
+                ini_set($setting, $value);
+            }
+        }
+
+        $this->previousErrorSettings = [];
     }
 }

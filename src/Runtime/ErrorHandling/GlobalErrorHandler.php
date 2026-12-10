@@ -64,7 +64,7 @@ class GlobalErrorHandler
 
         $exception = new ErrorException($message, 0, $severity, $file, $line);
 
-        report($exception, [
+        self::reportSafely($exception, [
             'severity' => $severity,
             'source' => 'php-error',
         ]);
@@ -74,7 +74,7 @@ class GlobalErrorHandler
 
     public static function handleException(Throwable $exception): void
     {
-        report($exception, [
+        self::reportSafely($exception, [
             'source' => 'uncaught-exception',
         ]);
 
@@ -101,7 +101,7 @@ class GlobalErrorHandler
             return;
         }
 
-        report(new ErrorException(
+        self::reportSafely(new ErrorException(
             $error['message'],
             0,
             $error['type'],
@@ -111,5 +111,15 @@ class GlobalErrorHandler
             'severity' => $error['type'],
             'source' => 'fatal-error',
         ]);
+    }
+
+    private static function reportSafely(Throwable $exception, array $context): void
+    {
+        try {
+            report($exception, $context);
+        } catch (Throwable) {
+            $class = $exception::class;
+            @error_log("Failed to report {$class}: {$exception->getMessage()}");
+        }
     }
 }

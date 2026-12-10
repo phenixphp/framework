@@ -9,6 +9,12 @@ afterEach(function (): void {
     GlobalErrorHandler::restore();
 });
 
+it('preserves the original error when logging fails', function (): void {
+    Log::shouldReceive('error')->once()->andThrow(new RuntimeException('Logger failed'));
+
+    GlobalErrorHandler::handleError(E_WARNING, 'Original warning', __FILE__, __LINE__);
+})->throws(ErrorException::class, 'Original warning');
+
 it('reports and converts reportable PHP errors to exceptions', function (): void {
     Log::shouldReceive('error')
         ->once()

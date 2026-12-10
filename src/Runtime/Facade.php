@@ -10,7 +10,7 @@ use Phenix\App;
 abstract class Facade
 {
     /**
-     * @param array<int, object|string|int|bool|null> $args
+     * @param array<int|string, mixed> $args
      */
     public static function __callStatic(string $method, array $args): mixed
     {

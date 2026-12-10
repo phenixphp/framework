@@ -30,7 +30,7 @@ if (! function_exists('env')) {
     {
         $value = $_ENV[$key] ?? null;
 
-        if ($value) {
+        if ($value !== null) {
             return match ($value) {
                 'true' => true,
                 'false' => false,
