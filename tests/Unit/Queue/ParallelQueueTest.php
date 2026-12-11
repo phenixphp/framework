@@ -3,11 +3,15 @@
 declare(strict_types=1);
 
 use Amp\Future;
+use Amp\Parallel\Worker\Execution;
+use Amp\Parallel\Worker\WorkerPool;
 use Phenix\Facades\Config;
 use Phenix\Facades\Queue;
 use Phenix\Queue\Constants\QueueDriver;
 use Phenix\Queue\ParallelQueue;
 use Phenix\Queue\StateManagers\MemoryTaskState;
+use Phenix\Tasks\Result;
+use Phenix\Util\Date;
 use Tests\Unit\Tasks\Internal\BadTask;
 use Tests\Unit\Tasks\Internal\BasicQueuableTask;
 use Tests\Unit\Tasks\Internal\DelayableTask;
@@ -36,6 +40,74 @@ it('continues to a ready task after a reservation conflict', function (): void {
 
     expect($queue->pop())->toBeNull();
 });
+
+it('visits a conflicting entry once and preserves pending order', function (): void {
+    $conflict = new BasicQueuableTask();
+    $ready = new BasicQueuableTask();
+    $firstOther = new BasicQueuableTask();
+    $secondOther = new BasicQueuableTask();
+    $state = $this->getMockBuilder(MemoryTaskState::class)->onlyMethods(['reserve'])->getMock();
+
+    $state->expects($this->exactly(4))
+        ->method('reserve')
+        ->withConsecutive([$conflict], [$ready], [$firstOther], [$secondOther])
+        ->willReturnOnConsecutiveCalls(false, true, true, true);
+
+    $queue = new ParallelQueue(stateManager: $state);
+    $queue->pushOn('other', $firstOther);
+    $queue->push($conflict);
+    $queue->pushOn('other', $secondOther);
+    $queue->push($ready);
+    $queue->stop();
+
+    expect($queue->popChunk(2))->toBe([$ready]);
+
+    expect($queue->popChunk(2, 'other'))->toBe([$firstOther, $secondOther]);
+
+    expect($queue->size())->toBe(1);
+});
+
+it('keeps processing when a delayed retry becomes due during selection', function (bool $chunkProcessing): void {
+    Config::set('queue.drivers.parallel.chunk_processing', $chunkProcessing);
+    $due = Date::parse('2026-01-01 12:00:00 UTC');
+    $previousClock = Date::getTestNow();
+    $task = new BasicQueuableTask();
+    $state = $this->getMockBuilder(MemoryTaskState::class)->onlyMethods(['getTaskState'])->getMock();
+    $state->method('getTaskState')->willReturnCallback(static function () use ($due): array {
+        Date::setTestNow($due);
+
+        return ['available_at' => $due->getTimestamp()];
+    });
+    $pool = $this->createMock(WorkerPool::class);
+
+    $pool->expects($this->once())
+        ->method('submit')
+        ->with($task)
+        ->willReturn(new Execution($task, $this->getFakeChannel(), Future::complete(Result::success())));
+
+    $this->app->swap(WorkerPool::class, $pool);
+    $queue = new ParallelQueue(stateManager: $state);
+    $tick = new ReflectionMethod($queue, 'handleIntervalTick');
+    Date::setTestNow($due->copy()->subSecond());
+
+    try {
+        $queue->push($task);
+        $tick->invoke($queue);
+
+        expect($queue->isProcessing())->toBeTrue();
+
+        expect($task->getAttempts())->toBe(0);
+
+        $tick->invoke($queue);
+
+        expect($task->getAttempts())->toBe(1);
+
+        expect($queue->size())->toBe(0);
+    } finally {
+        $queue->stop();
+        Date::setTestNow($previousClock);
+    }
+})->with(['single' => [false], 'batch' => [true]]);
 
 afterEach(function (): void {
     $driver = Queue::driver();
