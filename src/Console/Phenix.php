@@ -10,7 +10,7 @@ class Phenix extends Application
 {
     private static array $commands = [];
 
-    public function __construct()
+    public function __construct(private CommandRegistry|null $registry = null)
     {
         parent::__construct('Phenix', '0.0.1');
     }
@@ -29,8 +29,8 @@ class Phenix extends Application
 
     public function registerCommands(): void
     {
-        foreach (array_unique(self::$commands) as $command) {
-            $this->add(new $command());
+        foreach (array_unique([...self::$commands, ...($this->registry?->all() ?? [])]) as $command) {
+            $this->addCommand(new $command());
         }
     }
 }

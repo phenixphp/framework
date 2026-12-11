@@ -8,7 +8,7 @@ use League\Container\Definition\DefinitionInterface;
 use League\Container\ServiceProvider\AbstractServiceProvider;
 use League\Container\ServiceProvider\BootableServiceProviderInterface;
 use Phenix\App;
-use Phenix\Console\Phenix;
+use Phenix\Console\CommandRegistry;
 use Phenix\Facades\Config;
 use Phenix\Packages\PackageRegistry;
 
@@ -49,7 +49,7 @@ abstract class ServiceProvider extends AbstractServiceProvider implements Bootab
 
     protected function commands(array|string $commands): void
     {
-        Phenix::pushCommands((array) $commands);
+        $this->getContainer()->get(CommandRegistry::class)->add((array) $commands);
     }
 
     protected function mergeConfigFrom(string $path, string $key): void
