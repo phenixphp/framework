@@ -13,8 +13,10 @@ use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionProperty;
+use Tests\Unit\Providers\Internal\CompetingCommand;
 use Tests\Unit\Providers\Internal\ProviderBootstrapAbstract;
 use Tests\Unit\Providers\Internal\ProviderBootstrapApp;
+use Tests\Unit\Providers\Internal\ProviderBootstrapCommand;
 use Tests\Unit\Providers\Internal\ProviderBootstrapCommandProvider;
 use Tests\Unit\Providers\Internal\ProviderBootstrapFirst;
 use Tests\Unit\Providers\Internal\ProviderBootstrapGlobalCommand;
@@ -124,6 +126,44 @@ class ProviderBootstrapTest extends TestCase
         $this->expectExceptionMessage('constructor failure');
 
         (new ProviderBootstrapApp($this->path))->setup();
+    }
+
+    public function testCommandPrecedenceFollowsRegistrationOrder(): void
+    {
+        $this->configureProviders([ProviderBootstrapCommandProvider::class]);
+        (new ProviderBootstrapApp($this->path))->setup();
+        Phenix::pushCommand(CompetingCommand::class);
+        $console = App::make(Phenix::class);
+
+        self::assertInstanceOf(CompetingCommand::class, $console->find('bootstrap-command'));
+    }
+
+    public function testProviderCommandOverridesEarlierGlobalCommand(): void
+    {
+        Phenix::pushCommand(CompetingCommand::class);
+        $this->configureProviders([ProviderBootstrapCommandProvider::class]);
+        (new ProviderBootstrapApp($this->path))->setup();
+        $console = App::make(Phenix::class);
+
+        self::assertInstanceOf(ProviderBootstrapCommand::class, $console->find('bootstrap-command'));
+    }
+
+    public function testRetainedContainerResolvesItsOwnCommandRegistry(): void
+    {
+        $this->configureProviders([ProviderBootstrapCommandProvider::class]);
+        (new ProviderBootstrapApp($this->path))->setup();
+
+        $property = new ReflectionProperty(App::class, 'container');
+        $first = $property->getValue();
+
+        $this->configureProviders([]);
+
+        (new ProviderBootstrapApp($this->path))->setup();
+
+        $console = $first->get(Phenix::class);
+
+        self::assertTrue($console->has('bootstrap-command'));
+        self::assertFalse(App::make(Phenix::class)->has('bootstrap-command'));
     }
 
     private function configureProviders(mixed $providers, array $packages = []): void

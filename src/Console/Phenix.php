@@ -17,7 +17,7 @@ class Phenix extends Application
 
     public static function pushCommand(string $command): void
     {
-        self::$commands[] = $command;
+        self::$commands[CommandRegistry::nextSequence()] = $command;
     }
 
     public static function pushCommands(array $commands): void
@@ -29,7 +29,10 @@ class Phenix extends Application
 
     public function registerCommands(): void
     {
-        foreach (array_unique([...self::$commands, ...($this->registry?->all() ?? [])]) as $command) {
+        $commands = self::$commands + ($this->registry?->entries() ?? []);
+        ksort($commands);
+
+        foreach (array_unique($commands) as $command) {
             $this->add(new $command());
         }
     }

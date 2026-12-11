@@ -109,7 +109,8 @@ class App implements AppContract, Makeable
         self::$container->add(PackageRegistry::class)->setShared(true);
 
         self::$container->add(CommandRegistry::class)->setShared(true);
-        self::$container->add(Phenix::class, fn (): Phenix => new Phenix(self::$container->get(CommandRegistry::class)))
+        self::$container->add(Phenix::class)
+            ->addArgument(CommandRegistry::class)
             ->addMethodCall('registerCommands');
 
         (new ProviderLoader($manifest))->register(self::$container);
