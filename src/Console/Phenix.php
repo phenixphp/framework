@@ -30,7 +30,7 @@ class Phenix extends Application
     public function registerCommands(): void
     {
         foreach (array_unique([...self::$commands, ...($this->registry?->all() ?? [])]) as $command) {
-            $this->addCommand(new $command());
+            $this->add(new $command());
         }
     }
 }
