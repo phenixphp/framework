@@ -24,3 +24,16 @@ it('retrieve configurations from global config helper function', function (): vo
 
     expect(config('app.name'))->toBe('Phenix');
 });
+
+it('preserves zero and empty environment values', function (): void {
+    $_ENV['PHENIX_TEST_ZERO'] = '0';
+    $_ENV['PHENIX_TEST_EMPTY'] = '';
+
+    try {
+        expect(env('PHENIX_TEST_ZERO'))->toBe('0');
+        expect(env('PHENIX_TEST_EMPTY'))->toBe('');
+        expect(env('PHENIX_TEST_MISSING', fn () => 'fallback'))->toBe('fallback');
+    } finally {
+        unset($_ENV['PHENIX_TEST_ZERO'], $_ENV['PHENIX_TEST_EMPTY']);
+    }
+});

@@ -20,6 +20,7 @@ use Amp\Socket\BindContext;
 use Amp\Socket\Certificate;
 use Amp\Socket\ServerTlsContext;
 use Amp\Sync\LocalSemaphore;
+use Closure;
 use League\Container\Container;
 use Mockery\LegacyMockInterface;
 use Mockery\MockInterface;
@@ -81,6 +82,8 @@ class App implements AppContract, Makeable
     protected ServerMode $serverMode;
 
     protected bool $isRunning = false;
+
+    private Closure|null $onStop = null;
 
     public function __construct(string $path)
     {
@@ -165,11 +168,22 @@ class App implements AppContract, Makeable
 
     public function stop(): void
     {
-        if ($this->isRunning) {
-            $this->server->stop();
+        try {
+            if ($this->isRunning) {
+                $this->server->stop();
 
-            $this->isRunning = false;
+                $this->isRunning = false;
+            }
+        } finally {
+            if ($this->onStop !== null) {
+                ($this->onStop)();
+            }
         }
+    }
+
+    public function onStop(Closure $callback): void
+    {
+        $this->onStop = $callback;
     }
 
     public static function make(string $key): object

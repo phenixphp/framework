@@ -18,6 +18,8 @@ use Phenix\Tasks\Result;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
+use function sprintf;
+
 class Worker
 {
     protected bool $shouldQuit = false;
@@ -140,25 +142,35 @@ class Worker
     {
         $stateManager = $this->queueManager->driver()->getStateManager();
 
-        $output?->writeln(sprintf(
+        $this->writeOutput($output, sprintf(
             '<info>Processing %s (queue=%s, attempt=%d)</info>',
             $task::class,
             $task->getQueueName() ?? 'default',
             $task->getAttempts(),
         ));
 
-        $result = $task->output();
+        try {
+            $result = $task->output();
+        } catch (Throwable $exception) {
+            $this->writeOutput($output, sprintf('<error>Fail processing of %s: %s</error>', $task::class, $exception->getMessage()));
+
+            $this->handleFailedTask($task, $exception, $stateManager, $options);
+
+            $stateManager->cleanupExpiredReservations();
+
+            return;
+        }
 
         if ($result->isSuccess()) {
             $stateManager->complete($task);
 
             $this->processedTasks++;
 
-            $output?->writeln(sprintf('<info>Processed %s</info>', $task::class));
+            $this->writeOutput($output, sprintf('<info>Processed %s</info>', $task::class));
         } else {
             $exception = new Exception($result->message() ?? 'Task failed');
 
-            $output?->writeln(sprintf('<error>Fail processing of %s: %s</error>', $task::class, $exception->getMessage()));
+            $this->writeOutput($output, sprintf('<error>Fail processing of %s: %s</error>', $task::class, $exception->getMessage()));
 
             $this->handleFailedTask($task, $exception, $stateManager, $options);
         }
@@ -174,7 +186,7 @@ class Worker
         $stateManager = $this->queueManager->driver()->getStateManager();
 
         foreach ($tasks as $task) {
-            $output?->writeln(sprintf(
+            $this->writeOutput($output, sprintf(
                 '<info>Processing %s (queue=%s, attempt=%d)</info>',
                 $task::class,
                 (string) $task->getQueueName(),
@@ -189,30 +201,42 @@ class Worker
 
                 $timeout = new TimeoutCancellation($task->getTimeout());
 
+                $task->captureEnvironment();
+
                 return $pool->submit($task, $timeout);
             },
             $tasks
         );
 
-        /** @var array<int, Result> $results */
-        $results = Future\await(array_map(
+        $futures = array_map(
             fn (ParallelWorker\Execution $e): Future => $e->getFuture(),
             $executions,
-        ));
+        );
 
-        foreach ($results as $index => $result) {
+        foreach (Future::iterate($futures) as $index => $future) {
             $task = $tasks[$index];
+
+            try {
+                /** @var Result $result */
+                $result = $future->await();
+            } catch (Throwable $exception) {
+                $this->writeOutput($output, sprintf('<error>danger: %s failed — %s</error>', $task::class, $exception->getMessage()));
+
+                $this->handleFailedTask($task, $exception, $stateManager, $options);
+
+                continue;
+            }
 
             if ($result->isSuccess()) {
                 $stateManager->complete($task);
 
                 $this->processedTasks++;
 
-                $output?->writeln(sprintf('<info>success: %s processed</info>', $task::class));
+                $this->writeOutput($output, sprintf('<info>success: %s processed</info>', $task::class));
             } else {
                 $exception = new Exception($result->message() ?? 'Task failed');
 
-                $output?->writeln(sprintf('<error>danger: %s failed — %s</error>', $task::class, $exception->getMessage()));
+                $this->writeOutput($output, sprintf('<error>danger: %s failed — %s</error>', $task::class, $exception->getMessage()));
 
                 $this->handleFailedTask($task, $exception, $stateManager, $options);
             }
@@ -233,8 +257,22 @@ class Worker
 
         if ($task->getAttempts() < $maxTries) {
             $stateManager->retry($task, $options->retryDelay);
+            $driver = $this->queueManager->driver();
+
+            if ($driver instanceof ParallelQueue) {
+                $driver->requeue($task);
+            }
         } else {
             $stateManager->fail($task, $e);
+        }
+    }
+
+    private function writeOutput(OutputInterface|null $output, string $message): void
+    {
+        try {
+            $output?->writeln($message);
+        } catch (Throwable) {
+            // Console output must not interrupt task state transitions.
         }
     }
 

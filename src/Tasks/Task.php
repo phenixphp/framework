@@ -18,6 +18,14 @@ abstract class Task implements TaskContract
 {
     protected int $timeout = 60;
 
+    private string|null $environment = null;
+
+    private bool $environmentCaptured = false;
+
+    private static array $loadedEnvironment = [];
+
+    private static array $loadedServer = [];
+
     abstract protected function handle(Channel $channel, Cancellation $cancellation): mixed;
 
     public static function setBootingSettings(): void
@@ -30,7 +38,46 @@ abstract class Task implements TaskContract
 
     public function run(Channel $channel, Cancellation $cancellation): mixed
     {
-        $app = self::bootApplication();
+        if ($this->environmentCaptured) {
+            foreach (self::$loadedEnvironment as $key => $value) {
+                if (isset($_ENV[$key]) && $_ENV[$key] === $value) {
+                    unset($_ENV[$key]);
+                }
+            }
+
+            self::$loadedEnvironment = [];
+
+            foreach (self::$loadedServer as $key => $value) {
+                if (isset($_SERVER[$key]) && $_SERVER[$key] === $value) {
+                    unset($_SERVER[$key]);
+                }
+            }
+
+            self::$loadedServer = [];
+
+            if ($this->environment === null) {
+                putenv('PHENIX_ENV');
+            } else {
+                putenv("PHENIX_ENV={$this->environment}");
+            }
+        }
+
+        $before = $_ENV;
+        $serverBefore = $_SERVER;
+
+        try {
+            $app = self::bootApplication();
+        } finally {
+            if ($this->environmentCaptured) {
+                foreach (array_diff_key($_ENV, $before) as $key => $value) {
+                    if ($key !== 'PHENIX_BASE_PATH' && $key !== 'PHENIX_ENV') {
+                        self::$loadedEnvironment[$key] = $value;
+                    }
+                }
+
+                self::$loadedServer = array_diff_key($_SERVER, $serverBefore);
+            }
+        }
 
         if (Config::get('app.debug')) {
             $app->enableTestingMode();
@@ -66,6 +113,13 @@ abstract class Task implements TaskContract
         return $this->timeout;
     }
 
+    public function captureEnvironment(): void
+    {
+        $environment = getenv('PHENIX_ENV');
+        $this->environment = $environment === false ? null : $environment;
+        $this->environmentCaptured = true;
+    }
+
     protected static function bootApplication(): AppProxy
     {
         $basePath = $_ENV['PHENIX_BASE_PATH'] ?? getenv('PHENIX_BASE_PATH');
@@ -74,6 +128,9 @@ abstract class Task implements TaskContract
             throw new BootstrapAppException('App base path is not set, called by ' . static::class);
         }
 
-        return AppBuilder::build($basePath);
+        $selector = getenv('PHENIX_ENV');
+        $environment = $selector === false ? null : $selector;
+
+        return AppBuilder::build($basePath, $environment);
     }
 }

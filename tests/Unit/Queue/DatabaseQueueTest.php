@@ -6,6 +6,7 @@ use Amp\Sql\SqlTransaction;
 use Phenix\Database\Constants\Connection;
 use Phenix\Database\TransactionManager;
 use Phenix\Facades\Config;
+use Phenix\Facades\DB;
 use Phenix\Facades\Queue;
 use Phenix\Queue\Constants\QueueDriver;
 use Phenix\Queue\DatabaseQueue;
@@ -286,18 +287,28 @@ it('returns null when reservation fails (state manager returns false)', function
 
     $stateManager->expects($this->once())
         ->method('reserve')
+        ->with($this->isInstanceOf(BasicQueuableTask::class), 137)
         ->willReturn(false);
 
     $queue = new DatabaseQueue(
         connection: 'default',
         queueName: 'default',
         table: 'tasks',
-        stateManager: $stateManager
+        stateManager: $stateManager,
+        retryAfter: 137
     );
 
     $task = $queue->pop();
 
     expect($task)->toBeNull();
+});
+
+it('passes the configured retry interval to the database driver', function (): void {
+    Config::set('queue.drivers.database.retry_after', 137);
+    $queue = (new QueueManager())->driver();
+    $retryAfter = new ReflectionProperty(DatabaseQueue::class, 'retryAfter');
+
+    expect($retryAfter->getValue($queue))->toBe(137);
 });
 
 
@@ -388,6 +399,91 @@ it('cleans expired reservations in database task state', function (): void {
     $state = new DatabaseTaskState();
 
     $state->cleanupExpiredReservations();
+});
+
+it('does not apply an old attempt to a newer sqlite reservation', function (): void {
+    $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'phenix-reservation-' . bin2hex(random_bytes(8)) . '.sqlite';
+    touch($path);
+
+    Config::set('database.connections.sqlite.database', $path);
+
+    $db = DB::connection('sqlite');
+    $db->unprepared('CREATE TABLE tasks (id TEXT PRIMARY KEY, attempts INTEGER, reserved_at TEXT, available_at TEXT, failed_at TEXT, exception TEXT)');
+    $task = new BasicQueuableTask();
+    $old = clone $task;
+    $old->setAttempts(1);
+    $task->setAttempts(2);
+
+    try {
+        $db->table('tasks')->insert([
+            'id' => $task->getTaskId(),
+            'attempts' => 2,
+            'reserved_at' => '2000-01-01 00:00:00',
+        ]);
+
+        $state = new DatabaseTaskState('sqlite');
+        $state->retry($task, 0);
+        $row = $state->getTaskState($task->getTaskId());
+
+        expect($row['reserved_at'])->toBeNull();
+
+        $state->complete($task);
+        $state->fail($task, new RuntimeException('released failure'));
+        $row = $state->getTaskState($task->getTaskId());
+
+        expect($row['failed_at'])->toBeNull();
+
+        $db->table('tasks')->whereEqual('id', $task->getTaskId())->update(['reserved_at' => '2000-01-01 00:00:00']);
+        $state->fail($task, new RuntimeException('expired failure'));
+        $row = $state->getTaskState($task->getTaskId());
+
+        expect($row['exception'])->toContain('expired failure');
+
+        $db->table('tasks')->whereEqual('id', $task->getTaskId())->update([
+            'reserved_at' => '2000-01-01 00:00:00',
+            'failed_at' => null,
+        ]);
+        $state->complete($task);
+
+        expect($state->getTaskState($task->getTaskId()))->toBeNull();
+
+        DB::connection('sqlite')->table('tasks')->insert([
+            'id' => $task->getTaskId(),
+            'attempts' => 2,
+            'reserved_at' => '2099-01-01 00:00:00',
+        ]);
+
+        $state->complete($old);
+        $state->retry($old, 0);
+        $state->fail($old, new RuntimeException('stale failure'));
+        $row = $state->getTaskState($task->getTaskId());
+
+        expect($row['attempts'])->toBe(2);
+        expect($row['reserved_at'])->toBe('2099-01-01 00:00:00');
+        expect($row['failed_at'])->toBeNull();
+
+        $state->retry($task, 0);
+        $row = $state->getTaskState($task->getTaskId());
+
+        expect($row['reserved_at'])->toBeNull();
+
+        $db->table('tasks')->whereEqual('id', $task->getTaskId())->update(['reserved_at' => '2099-01-01 00:00:00']);
+        $state->fail($task, new RuntimeException('current failure'));
+        $row = $state->getTaskState($task->getTaskId());
+
+        expect($row['failed_at'])->not->toBeNull();
+        expect($row['exception'])->toContain('current failure');
+
+        $db->table('tasks')->whereEqual('id', $task->getTaskId())->update([
+            'reserved_at' => '2099-01-01 00:00:00',
+            'failed_at' => null,
+        ]);
+        $state->complete($task);
+
+        expect($state->getTaskState($task->getTaskId()))->toBeNull();
+    } finally {
+        @unlink($path);
+    }
 });
 
 it('returns null from getTaskState when task not found', function (): void {

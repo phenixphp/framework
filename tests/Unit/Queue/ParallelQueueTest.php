@@ -3,11 +3,15 @@
 declare(strict_types=1);
 
 use Amp\Future;
+use Amp\Parallel\Worker\Execution;
+use Amp\Parallel\Worker\WorkerPool;
 use Phenix\Facades\Config;
 use Phenix\Facades\Queue;
 use Phenix\Queue\Constants\QueueDriver;
 use Phenix\Queue\ParallelQueue;
 use Phenix\Queue\StateManagers\MemoryTaskState;
+use Phenix\Tasks\Result;
+use Phenix\Util\Date;
 use Tests\Unit\Tasks\Internal\BadTask;
 use Tests\Unit\Tasks\Internal\BasicQueuableTask;
 use Tests\Unit\Tasks\Internal\DelayableTask;
@@ -18,6 +22,92 @@ use function Amp\delay;
 beforeEach(function (): void {
     Config::set('queue.default', QueueDriver::PARALLEL->value);
 });
+
+it('continues to a ready task after a reservation conflict', function (): void {
+    $queue = new ParallelQueue();
+    $first = new BasicQueuableTask();
+    $second = new BasicQueuableTask();
+    $queue->push($first);
+    $queue->push($first);
+    $queue->push($second);
+    $queue->stop();
+
+    expect($queue->pop())->toBe($first);
+
+    expect($queue->popChunk(2))->toBe([$second]);
+
+    expect($queue->size())->toBe(1);
+
+    expect($queue->pop())->toBeNull();
+});
+
+it('visits a conflicting entry once and preserves pending order', function (): void {
+    $conflict = new BasicQueuableTask();
+    $ready = new BasicQueuableTask();
+    $firstOther = new BasicQueuableTask();
+    $secondOther = new BasicQueuableTask();
+    $state = $this->getMockBuilder(MemoryTaskState::class)->onlyMethods(['reserve'])->getMock();
+
+    $state->expects($this->exactly(4))
+        ->method('reserve')
+        ->withConsecutive([$conflict], [$ready], [$firstOther], [$secondOther])
+        ->willReturnOnConsecutiveCalls(false, true, true, true);
+
+    $queue = new ParallelQueue(stateManager: $state);
+    $queue->pushOn('other', $firstOther);
+    $queue->push($conflict);
+    $queue->pushOn('other', $secondOther);
+    $queue->push($ready);
+    $queue->stop();
+
+    expect($queue->popChunk(2))->toBe([$ready]);
+
+    expect($queue->popChunk(2, 'other'))->toBe([$firstOther, $secondOther]);
+
+    expect($queue->size())->toBe(1);
+});
+
+it('keeps processing when a delayed retry becomes due during selection', function (bool $chunkProcessing): void {
+    Config::set('queue.drivers.parallel.chunk_processing', $chunkProcessing);
+    $due = Date::parse('2026-01-01 12:00:00 UTC');
+    $previousClock = Date::getTestNow();
+    $task = new BasicQueuableTask();
+    $state = $this->getMockBuilder(MemoryTaskState::class)->onlyMethods(['getTaskState'])->getMock();
+    $state->method('getTaskState')->willReturnCallback(static function () use ($due): array {
+        Date::setTestNow($due);
+
+        return ['available_at' => $due->getTimestamp()];
+    });
+    $pool = $this->createMock(WorkerPool::class);
+
+    $pool->expects($this->once())
+        ->method('submit')
+        ->with($task)
+        ->willReturn(new Execution($task, $this->getFakeChannel(), Future::complete(Result::success())));
+
+    $this->app->swap(WorkerPool::class, $pool);
+    $queue = new ParallelQueue(stateManager: $state);
+    $tick = new ReflectionMethod($queue, 'handleIntervalTick');
+    Date::setTestNow($due->copy()->subSecond());
+
+    try {
+        $queue->push($task);
+        $tick->invoke($queue);
+
+        expect($queue->isProcessing())->toBeTrue();
+
+        expect($task->getAttempts())->toBe(0);
+
+        $tick->invoke($queue);
+
+        expect($task->getAttempts())->toBe(1);
+
+        expect($queue->size())->toBe(0);
+    } finally {
+        $queue->stop();
+        Date::setTestNow($previousClock);
+    }
+})->with(['single' => [false], 'batch' => [true]]);
 
 afterEach(function (): void {
     $driver = Queue::driver();
@@ -373,15 +463,23 @@ it('handles task failures gracefully', function (): void {
     // Wait for the first processing & retry scheduling
     delay(2.5);
 
-    // Verify that the queue still processing and can handle failures
-    $this->assertTrue($parallelQueue->isProcessing());
-    $this->assertSame(1, $parallelQueue->size()); // Task should have been removed after processing
+    try {
 
-    // Wait for follow-up attempts to finish and disable
-    delay(6.0);
+        $this->assertTrue($parallelQueue->isProcessing());
 
-    $this->assertFalse($parallelQueue->isProcessing());
-    $this->assertSame(0, $parallelQueue->size()); // Task should have been removed after processing
+        $deadline = microtime(true) + 20;
+
+        while ($parallelQueue->isProcessing() && microtime(true) < $deadline) {
+            delay(0.1);
+        }
+
+        $this->assertFalse($parallelQueue->isProcessing());
+
+        $this->assertSame(0, $parallelQueue->size());
+
+    } finally {
+        $parallelQueue->stop();
+    }
 });
 
 it('prevent reserve the same task in task state management', function (): void {
@@ -429,9 +527,18 @@ it('returns null when next available task is not available', function (): void {
     // Wait for the interval tick to run (configured as 2.0 seconds)
     delay(3.0);
 
-    // Since the task isn't available yet, the processor should disable itself and re-enqueue the task
-    $this->assertFalse($parallelQueue->isProcessing());
-    $this->assertSame(1, $parallelQueue->size());
+    try {
+        // A delayed task remains queued and the processor stays active for its retry.
+
+        $this->assertTrue($parallelQueue->isProcessing());
+
+        $this->assertSame(1, $parallelQueue->size());
+
+        $this->assertNull($parallelQueue->pop());
+
+    } finally {
+        $parallelQueue->stop();
+    }
 });
 
 it('re-enqueues the task when reservation fails inside getTaskChunk', function (): void {
@@ -465,10 +572,20 @@ it('process task in single mode', function (): void {
     $parallelQueue->push(new BasicQueuableTask());
     $parallelQueue->start();
 
-    delay(5.0);
+    try {
+        $deadline = microtime(true) + 20;
 
-    $this->assertFalse($parallelQueue->isProcessing());
-    $this->assertSame(0, $parallelQueue->size());
+        while ($parallelQueue->isProcessing() && microtime(true) < $deadline) {
+            delay(0.1);
+        }
+
+        $this->assertFalse($parallelQueue->isProcessing());
+
+        $this->assertSame(0, $parallelQueue->size());
+
+    } finally {
+        $parallelQueue->stop();
+    }
 });
 
 it('re-enqueues the task when reservation fails in single processing mode', function (): void {

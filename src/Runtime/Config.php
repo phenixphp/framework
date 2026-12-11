@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Phenix\Runtime;
 
 use Adbar\Dot;
+use Phenix\Exceptions\RuntimeException;
 use Phenix\Util\Directory;
 use SplFixedArray;
+
+use function array_key_exists;
 
 class Config
 {
@@ -28,10 +31,20 @@ class Config
         /** @var SplFixedArray<string> $paths */
         $paths = SplFixedArray::fromArray(Directory::all(base_path('config')));
         $settings = [];
+        $sources = [];
 
         foreach ($paths as $path) {
+            if (pathinfo($path, PATHINFO_EXTENSION) !== 'php') {
+                continue;
+            }
+
             $key = self::getKey($path);
 
+            if (array_key_exists($key, $sources)) {
+                throw new RuntimeException("Duplicate configuration key {$key} in {$sources[$key]} and {$path}");
+            }
+
+            $sources[$key] = $path;
             $settings[$key] = require $path;
         }
 
@@ -59,6 +72,6 @@ class Config
 
         $name = array_pop($path);
 
-        return str_replace('.php', '', $name);
+        return substr($name, 0, -4);
     }
 }

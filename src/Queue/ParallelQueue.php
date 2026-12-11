@@ -14,6 +14,7 @@ use Phenix\Queue\StateManagers\MemoryTaskState;
 use Phenix\Tasks\Exceptions\FailedTaskException;
 use Phenix\Tasks\QueuableTask;
 use Phenix\Tasks\Result;
+use Phenix\Util\Date;
 use Throwable;
 
 use function Amp\weakClosure;
@@ -60,28 +61,24 @@ class ParallelQueue extends Queue
         $this->enableProcessing();
     }
 
+    public function requeue(QueuableTask $task): void
+    {
+        parent::push($task);
+    }
+
+    public function pop(string|null $queueName = null): QueuableTask|null
+    {
+        [$tasks] = $this->reserveReadyTasks(1, $queueName);
+
+        return $tasks[0] ?? null;
+    }
+
     /**
      * @return array<int, QueuableTask>
      */
     public function popChunk(int $limit, string|null $queueName = null): array
     {
-        $reservedTasks = [];
-
-        for ($i = 0; $i < $limit; $i++) {
-            $task = $this->getNextTask();
-
-            if ($task === null) {
-                break;
-            }
-
-            if ($this->stateManager->reserve($task)) {
-                $reservedTasks[] = $task;
-
-                continue;
-            }
-
-            parent::push($task);
-        }
+        [$reservedTasks] = $this->reserveReadyTasks($limit, $queueName);
 
         return $reservedTasks;
     }
@@ -163,14 +160,13 @@ class ParallelQueue extends Queue
             return;
         }
 
-        $batchSize = min($this->chunkSize, $this->maxConcurrency);
-
-        $reservedTasks = $this->chunkProcessing
-            ? $this->popChunk($batchSize)
-            : $this->processSingle();
+        $batchSize = $this->chunkProcessing ? min($this->chunkSize, $this->maxConcurrency) : 1;
+        [$reservedTasks, $hasDelayedTasks] = $this->reserveReadyTasks($batchSize);
 
         if (empty($reservedTasks)) {
-            $this->disableProcessing();
+            if (! $hasDelayedTasks) {
+                $this->disableProcessing();
+            }
 
             return;
         }
@@ -180,6 +176,8 @@ class ParallelQueue extends Queue
             $pool = App::make(WorkerPool::class);
 
             $timeout = new TimeoutCancellation($task->getTimeout());
+
+            $task->captureEnvironment();
 
             return $pool->submit($task, $timeout);
         }, $reservedTasks);
@@ -231,37 +229,44 @@ class ParallelQueue extends Queue
         }
     }
 
-    private function processSingle(): array
+    /**
+     * @return array{list<QueuableTask>, bool}
+     */
+    private function reserveReadyTasks(int $limit, string|null $queueName = null): array
     {
-        $task = $this->getNextTask();
-
-        if ($task === null) {
-            return [];
+        if ($limit <= 0) {
+            return [[], false];
         }
 
-        if ($this->stateManager->reserve($task)) {
-            return [$task];
-        }
+        $queueName ??= $this->queueName;
+        $now = Date::now()->getTimestamp();
+        $reservedTasks = [];
+        $hasDelayedTasks = false;
 
-        parent::push($task);
-
-        return [];
-    }
-
-    private function getNextTask(): QueuableTask|null
-    {
-        if (parent::size() > 0 && $task = parent::pop()) {
-            $taskId = $task->getTaskId();
-            $state = $this->stateManager->getTaskState($taskId);
-
-            if ($state === null || ($state['available_at'] ?? 0) <= time()) {
-                return $task;
+        foreach ($this->queue as $key => $task) {
+            if (($task->getQueueName() ?? $this->queueName) !== $queueName) {
+                continue;
             }
 
-            parent::push($task);
+            $state = $this->stateManager->getTaskState($task->getTaskId());
+
+            if (($state['available_at'] ?? 0) > $now) {
+                $hasDelayedTasks = true;
+
+                continue;
+            }
+
+            if ($this->stateManager->reserve($task)) {
+                unset($this->queue[$key]);
+                $reservedTasks[] = $task;
+
+                if (count($reservedTasks) === $limit) {
+                    break;
+                }
+            }
         }
 
-        return null;
+        return [$reservedTasks, $hasDelayedTasks];
     }
 
     private function cleanupCompletedTasks(): void
