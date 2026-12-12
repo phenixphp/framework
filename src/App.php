@@ -26,6 +26,7 @@ use Mockery\LegacyMockInterface;
 use Mockery\MockInterface;
 use Monolog\Logger;
 use Phenix\Concerns\ResolveHost;
+use Phenix\Console\CommandRegistry;
 use Phenix\Console\Phenix;
 use Phenix\Constants\AppMode;
 use Phenix\Constants\ServerMode;
@@ -42,7 +43,7 @@ use Phenix\Http\ExceptionHandler as AppExceptionHandler;
 use Phenix\Logging\LoggerFactory;
 use Phenix\Packages\PackageManifest;
 use Phenix\Packages\PackageRegistry;
-use Phenix\Providers\ServiceProvider;
+use Phenix\Providers\ProviderLoader;
 use Phenix\Runtime\Log;
 use Phenix\Session\SessionMiddlewareFactory;
 
@@ -51,7 +52,6 @@ use function Amp\trapSignal;
 use function count;
 use function extension_loaded;
 use function is_array;
-use function is_string;
 
 class App implements AppContract, Makeable
 {
@@ -108,23 +108,12 @@ class App implements AppContract, Makeable
         self::$container->add(PackageManifest::class, $manifest)->setShared(true);
         self::$container->add(PackageRegistry::class)->setShared(true);
 
-        self::$container->add(Phenix::class)->addMethodCall('registerCommands');
+        self::$container->add(CommandRegistry::class)->setShared(true);
+        self::$container->add(Phenix::class)
+            ->addArgument(CommandRegistry::class)
+            ->addMethodCall('registerCommands');
 
-        /** @var array $providers */
-        $providers = array_values(array_unique([
-            ...Config::get('app.providers', []),
-            ...$manifest->providers(),
-        ]));
-
-        foreach ($providers as $provider) {
-            if (! is_string($provider) || ! class_exists($provider) || ! is_subclass_of($provider, ServiceProvider::class)) {
-                $providerName = is_string($provider) ? $provider : get_debug_type($provider);
-
-                throw new RuntimeException("Service provider {$providerName} is invalid.");
-            }
-
-            self::$container->addServiceProvider(new $provider());
-        }
+        (new ProviderLoader($manifest))->register(self::$container);
 
         $this->serverMode = ServerMode::tryFrom(Config::get('app.server_mode', ServerMode::SINGLE->value)) ?? ServerMode::SINGLE;
 

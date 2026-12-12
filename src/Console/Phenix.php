@@ -10,14 +10,14 @@ class Phenix extends Application
 {
     private static array $commands = [];
 
-    public function __construct()
+    public function __construct(private CommandRegistry|null $registry = null)
     {
         parent::__construct('Phenix', '0.0.1');
     }
 
     public static function pushCommand(string $command): void
     {
-        self::$commands[] = $command;
+        self::$commands[CommandRegistry::nextSequence()] = $command;
     }
 
     public static function pushCommands(array $commands): void
@@ -29,7 +29,10 @@ class Phenix extends Application
 
     public function registerCommands(): void
     {
-        foreach (array_unique(self::$commands) as $command) {
+        $commands = self::$commands + ($this->registry?->entries() ?? []);
+        ksort($commands);
+
+        foreach (array_unique($commands) as $command) {
             $this->add(new $command());
         }
     }
