@@ -25,15 +25,12 @@ class Cors extends Configuration
 
     public function __construct(array $config)
     {
-        $config = [
-            ...$config,
-            ...[
-                'allowed_methods' => [],
-                'max_age' => 0,
-                'allowed_headers' => [],
-                'exposable_headers' => [],
-                'allow_credentials' => false,
-            ]
+        $config += [
+            'allowed_methods' => [],
+            'max_age' => 0,
+            'allowed_headers' => [],
+            'exposable_headers' => [],
+            'allow_credentials' => false,
         ];
 
         $this->origins = $this->normalizeOrigins($config['origins'] ?? null);
