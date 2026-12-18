@@ -18,6 +18,7 @@ use Amp\Http\Server\Router;
 use Amp\Http\Server\SocketHttpServer;
 use Amp\Socket\BindContext;
 use Amp\Socket\Certificate;
+use Amp\Socket\InternetAddress;
 use Amp\Socket\ServerTlsContext;
 use Amp\Sync\LocalSemaphore;
 use Closure;
@@ -348,9 +349,7 @@ class App implements AppContract, Makeable
         $host = $this->resolveBindHost();
         $port = $this->resolveBindPort();
 
-        $address = str_contains($host, ':') && ! str_starts_with($host, '[')
-            ? "[{$host}]:{$port}"
-            : "{$host}:{$port}";
+        $address = new InternetAddress($host, $port);
 
         $plainBindContext = (new BindContext())->withTcpNoDelay();
 
