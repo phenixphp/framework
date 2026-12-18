@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Phenix\Routing;
 
+use Amp\Http\Server\Middleware;
 use Closure;
 use Phenix\App;
 use Phenix\Contracts\Arrayable;
@@ -87,7 +88,7 @@ class Router implements Arrayable
         return $group;
     }
 
-    public function middleware(array|string $middleware): RouteGroupBuilder
+    public function middleware(array|string|Middleware $middleware): RouteGroupBuilder
     {
         $group = new RouteGroupBuilder($this->prefix, $this->baseName, $this->middleware);
         $group->middleware($middleware);

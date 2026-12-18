@@ -48,7 +48,7 @@ abstract class Type implements TypeContract
     }
 
     /**
-     * @return array{ type: Rule[], definition: mixed[] }
+     * @return array{ type: Rule[], definition: Scalar|array }
      */
     public function toArray(): array
     {

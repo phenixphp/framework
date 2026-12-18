@@ -15,8 +15,8 @@ use Phenix\Runtime\Facade;
  *
  * @method static bool isRunning()
  * @method static bool isIdle()
- * @method static int getWorkerLimit()
- * @method static int getLimit()
+ * @method static int getWorkerLimit() Requires a LimitedWorkerPool.
+ * @method static int getLimit() Deprecated alias on ContextWorkerPool. Use getWorkerLimit() instead.
  * @method static int getWorkerCount()
  * @method static int getIdleWorkerCount()
  * @method static Execution submit(Task $task, Cancellation|null $cancellation = null)

@@ -7,7 +7,6 @@ namespace Phenix\Facades;
 use Mockery\Expectation;
 use Mockery\ExpectationInterface;
 use Mockery\HigherOrderMessage;
-use Phenix\App;
 use Phenix\Http\Client\HttpClient;
 use Phenix\Runtime\Facade;
 use Phenix\Testing\Mockery;
@@ -46,9 +45,7 @@ class Http extends Facade
 
     public static function expect(string $method): Expectation|ExpectationInterface|HigherOrderMessage
     {
-        $mock = Mockery::mock(self::getKeyName())->shouldAllowMockingProtectedMethods()->makePartial();
-
-        App::fake(self::getKeyName(), $mock);
+        $mock = Mockery::forFacade(self::getKeyName(), partial: true);
 
         return $mock->shouldReceive($method);
     }

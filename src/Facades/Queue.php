@@ -16,9 +16,9 @@ use Phenix\Testing\TestQueue;
 
 /**
  * @method static void push(QueuableTask $task)
- * @method static void pushOn(string $queue, QueuableTask $task)
- * @method static QueuableTask|null pop()
- * @method static array<int, QueuableTask> popChunk(int $limit = 10, string|null $queueName = null)
+ * @method static void pushOn(string $queueName, QueuableTask $task)
+ * @method static QueuableTask|null pop(string|null $queueName = null)
+ * @method static array<int, QueuableTask> popChunk(int $limit, string|null $queueName = null)
  * @method static int size()
  * @method static void clear()
  * @method static string getConnectionName()

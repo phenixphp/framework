@@ -11,6 +11,7 @@ use Phenix\Validation\Contracts\Rule;
 use Phenix\Validation\Contracts\Type;
 use Phenix\Validation\Exceptions\InvalidData;
 use Phenix\Validation\Rules\Requirement;
+use Phenix\Validation\Types\ArrList;
 use Phenix\Validation\Types\Collection;
 use Phenix\Validation\Types\Dictionary;
 
@@ -133,23 +134,26 @@ class Validator
 
             $ruleSet = $type->toArray();
 
-            $passes = true;
+            $passes = $this->checkFieldRules($field, $ruleSet['type'], $parent);
 
-            foreach ($ruleSet['type'] as $rule) {
-                $passes = $this->checkRule($field, $rule, $parent);
-                $skip = $rule instanceof Requirement ? $rule->skip() : false;
-
-                if (! $passes || $skip) {
-                    break;
-                }
-            }
-
-            if (isset($ruleSet['definition'])) {
+            if (isset($ruleSet['definition']) && ($passes || ! $type instanceof ArrList)) {
                 $this->checkDefinition($field, $type, $ruleSet['definition'], $parent);
             }
 
             $rules->next();
         }
+    }
+
+    /** @param Rule[] $rules */
+    protected function checkFieldRules(string $field, array $rules, string|int|null $parent): bool
+    {
+        foreach ($rules as $rule) {
+            if (! $this->checkRule($field, $rule, $parent) || ($rule instanceof Requirement && $rule->skip())) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     protected function checkDefinition(
@@ -158,12 +162,28 @@ class Validator
         Arrayable|array $rules,
         string|int|null $parent = null
     ): void {
+        $path = $this->implodeKeys([$parent, $field]);
+
+        if ($type instanceof ArrList && $rules instanceof Arrayable) {
+            $itemRules = $rules->toArray()['type'];
+
+            foreach ($this->data->get($path) as $index => $item) {
+                if ($this->shouldStop()) {
+                    break;
+                }
+
+                $this->checkFieldRules((string) $index, $itemRules, $path);
+            }
+
+            return;
+        }
+
         $rules = new ArrayIterator($rules);
 
         if ($type instanceof Collection) {
-            $this->checkCollection($rules, $this->implodeKeys([$parent, $field]));
+            $this->checkCollection($rules, $path);
         } else {
-            $this->checkRules($rules, $this->implodeKeys([$parent, $field]));
+            $this->checkRules($rules, $path);
         }
     }
 

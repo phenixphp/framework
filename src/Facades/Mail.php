@@ -17,10 +17,9 @@ use Phenix\Testing\TestMail;
  * @method static Mailer using(MailerType $mailerType)
  * @method static Mailer to(array|string $to)
  * @method static Future send(MailableContract $mailable)
- * @method static Mailer fake(MailerType|null $mailerType = null)
+ * @method static void fake(MailerType|null $mailerType = null)
  * @method static array getSendingLog(MailerType|null $mailerType = null)
  * @method static void resetSendingLog(MailerType|null $mailerType = null)
- * @method static TestMail expect(MailableContract|string $mailable, MailerType|null $mailerType = null)
  *
  * @see \Phenix\Mail\MailManager
  */

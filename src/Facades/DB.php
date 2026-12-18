@@ -7,9 +7,9 @@ namespace Phenix\Facades;
 use Phenix\Runtime\Facade;
 
 /**
- * @method static \Phenix\Database\QueryBuilder connection(string $connection)
+ * @method static \Phenix\Database\QueryBuilder connection(\Amp\Sql\SqlConnection|string $connection)
  * @method static \Phenix\Database\QueryBuilder table(string $table)
- * @method static \Phenix\Database\QueryBuilder from(\Closure|string $table)
+ * @method static \Phenix\Database\QueryBuilder from(\Closure|\Phenix\Database\Subquery|string $table)
  * @method static \Phenix\Database\QueryBuilder select(array $columns)
  * @method static \Phenix\Database\QueryBuilder selectAllColumns()
  * @method static \Amp\Sql\SqlResult unprepared(string $sql)
