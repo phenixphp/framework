@@ -7,7 +7,7 @@ namespace Phenix\Facades;
 use Phenix\Runtime\Facade;
 
 /**
- * @method static string get(string $path, string $mode = 'r')
+ * @method static string get(string $path)
  */
 class Storage extends Facade
 {

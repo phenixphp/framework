@@ -8,7 +8,6 @@ use Closure;
 use Mockery\Expectation;
 use Mockery\ExpectationInterface;
 use Mockery\HigherOrderMessage;
-use Phenix\App;
 use Phenix\Cache\CacheManager;
 use Phenix\Cache\Constants\Store;
 use Phenix\Cache\Contracts\CacheStore as CacheContract;
@@ -38,9 +37,7 @@ class Cache extends Facade
 
     public static function shouldReceive(string $method): Expectation|ExpectationInterface|HigherOrderMessage
     {
-        $mock = Mockery::mock(self::getKeyName());
-
-        App::fake(self::getKeyName(), $mock);
+        $mock = Mockery::forFacade(self::getKeyName());
 
         return $mock->shouldReceive($method);
     }

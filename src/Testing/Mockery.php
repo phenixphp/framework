@@ -6,6 +6,8 @@ namespace Phenix\Testing;
 
 use Mockery as MockeryBase;
 use Mockery\MockInterface;
+use Phenix\App;
+use ReflectionClass;
 
 /**
  * @template TObject as object
@@ -34,6 +36,43 @@ class Mockery extends MockeryBase
         $mock = Mockery::mock($object);
 
         $this->mock = $mock;
+    }
+
+    /**
+     * @param class-string $key
+     */
+    public static function forFacade(string $key, bool $partial = false): MockInterface
+    {
+        $service = App::make($key);
+
+        if ($service instanceof $key && $service instanceof MockInterface) {
+            return $service;
+        }
+
+        $mock = parent::mock($partial ? $service::class : $key);
+
+        if ($partial) {
+            $mock->shouldAllowMockingProtectedMethods()->makePartial();
+            self::copyServiceState($service, $mock);
+        }
+
+        App::fake($key, $mock);
+
+        return $mock;
+    }
+
+    private static function copyServiceState(object $service, MockInterface $mock): void
+    {
+        // Keep the configured state while letting fluent methods and internal calls use the mock.
+        for ($class = new ReflectionClass($service); $class !== false; $class = $class->getParentClass()) {
+            foreach ($class->getProperties() as $property) {
+                if ($property->getDeclaringClass()->getName() === $class->getName()
+                    && ! $property->isStatic()
+                    && $property->isInitialized($service)) {
+                    $property->setValue($mock, $property->getValue($service));
+                }
+            }
+        }
     }
 
     /**
