@@ -35,7 +35,7 @@ class Crypto implements CipherContract, StringCipher
         $result = $task->output();
 
         if ($result->isFailure()) {
-            throw new EncryptException($result->message());
+            throw new EncryptException($result->message(), previous: $result->workerException());
         }
 
         return $result->output();
@@ -46,7 +46,7 @@ class Crypto implements CipherContract, StringCipher
         return $this->encrypt($value, false);
     }
 
-    public function decrypt(string $payload, bool $unserialize = true): object|array|string
+    public function decrypt(#[SensitiveParameter] string $payload, bool $unserialize = true): object|array|string
     {
         $task = new Decrypt(
             key: $this->key,
@@ -59,13 +59,13 @@ class Crypto implements CipherContract, StringCipher
         $result = $task->output();
 
         if ($result->isFailure()) {
-            throw new DecryptException($result->message());
+            throw new DecryptException($result->message(), previous: $result->workerException());
         }
 
         return $result->output();
     }
 
-    public function decryptString(string $payload): string
+    public function decryptString(#[SensitiveParameter] string $payload): string
     {
         return $this->decrypt($payload, false);
     }

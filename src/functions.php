@@ -8,6 +8,7 @@ use Phenix\Facades\Log;
 use Phenix\Facades\Translator;
 use Phenix\Http\Response;
 use Phenix\Routing\UrlGenerator;
+use Phenix\Runtime\ErrorHandling\ExceptionContext;
 
 if (! function_exists('base_path()')) {
     function base_path(string $path = ''): string
@@ -74,13 +75,22 @@ if (! function_exists('value')) {
 if (! function_exists('report')) {
     function report(Throwable $e, array $context = []): void
     {
-        Log::error($e->getMessage(), [
-            'exception' => $e::class,
-            'file' => $e->getFile(),
-            'line' => $e->getLine(),
-            'trace' => $e->getTraceAsString(),
-            ...$context,
-        ]);
+        try {
+            Log::error($e->getMessage(), [
+                ...ExceptionContext::describe($e),
+                'trace' => ExceptionContext::trace($e),
+                'previous' => ExceptionContext::causes($e),
+                ...$context,
+            ]);
+        } catch (Throwable) {
+            $class = $e::class;
+
+            try {
+                @error_log("Failed to report {$class}");
+            } catch (Throwable) {
+                // Reporting must never replace the original error.
+            }
+        }
     }
 }
 
