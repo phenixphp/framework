@@ -38,7 +38,7 @@ class Encrypt extends Task
 
             $message = "[{$className}] {$th->getMessage()}";
 
-            return Result::failure(message: $message);
+            return Result::fromException($th, $message);
         }
     }
 }

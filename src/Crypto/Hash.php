@@ -22,7 +22,7 @@ class Hash implements HasherContract
         $result = $task->output();
 
         if ($result->isFailure()) {
-            throw new RuntimeException('Password hashing failed.');
+            throw new RuntimeException('Password hashing failed.', previous: $result->workerException());
         }
 
         return $result->output();
@@ -36,7 +36,7 @@ class Hash implements HasherContract
         $result = $task->output();
 
         if ($result->isFailure()) {
-            throw new RuntimeException('Password verification failed.');
+            throw new RuntimeException('Password verification failed.', previous: $result->workerException());
         }
 
         return $result->output();
@@ -50,7 +50,7 @@ class Hash implements HasherContract
         $result = $task->output();
 
         if ($result->isFailure()) {
-            throw new RuntimeException('Password rehash check failed.');
+            throw new RuntimeException('Password rehash check failed.', previous: $result->workerException());
         }
 
         return $result->output();
