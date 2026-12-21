@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Phenix\Tasks;
 
 use Amp\Cancellation;
-use Amp\CancelledException;
 use Amp\Sync\Channel;
 use Phenix\AppBuilder;
 use Phenix\AppProxy;
@@ -87,14 +86,10 @@ abstract class Task implements TaskContract
             $cancellation->throwIfRequested();
 
             return $this->handle($channel, $cancellation);
-        } catch (CancelledException $e) {
-            report($e);
+        } catch (Throwable $exception) {
+            report($exception);
 
-            return Result::failure(message: $e->getMessage());
-        } catch (Throwable $th) {
-            report($th);
-
-            return Result::failure(message: $th->getMessage());
+            return Result::fromException($exception);
         }
     }
 

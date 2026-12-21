@@ -9,7 +9,7 @@ use Phenix\Crypto\Contracts\Cipher as CipherContract;
 use Phenix\Crypto\Exceptions\DecryptException;
 use Phenix\Crypto\Exceptions\EncryptException;
 use SensitiveParameter;
-use Throwable;
+use SodiumException;
 
 use function strlen;
 
@@ -29,8 +29,8 @@ class Cipher implements CipherContract
 
         try {
             $key = $this->parseKey($this->key);
-        } catch (Throwable) {
-            throw new EncryptException('Invalid encryption key.');
+        } catch (InvalidArgumentException|SodiumException $exception) {
+            throw new EncryptException('Invalid encryption key.', previous: $exception);
         }
 
         $output = sodium_crypto_aead_xchacha20poly1305_ietf_encrypt(
@@ -47,12 +47,12 @@ class Cipher implements CipherContract
         return sodium_bin2base64("{$nonce}{$output}", SODIUM_BASE64_VARIANT_ORIGINAL);
     }
 
-    public function decrypt(string $payload, bool $unserialize = true): object|array|string
+    public function decrypt(#[SensitiveParameter] string $payload, bool $unserialize = true): object|array|string
     {
         try {
             $payload = sodium_base642bin($payload, SODIUM_BASE64_VARIANT_ORIGINAL);
-        } catch (Throwable) {
-            throw new DecryptException('Invalid encrypted data.');
+        } catch (SodiumException $exception) {
+            throw new DecryptException('Invalid encrypted data.', previous: $exception);
         }
 
         if (strlen($payload) < SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_NPUBBYTES + SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_ABYTES) {
@@ -71,8 +71,8 @@ class Cipher implements CipherContract
 
             try {
                 $key = $this->parseKey($configuredKey);
-            } catch (Throwable) {
-                throw new DecryptException('Invalid decryption key.');
+            } catch (InvalidArgumentException|SodiumException $exception) {
+                throw new DecryptException('Invalid decryption key.', previous: $exception);
             }
 
             $decrypted = sodium_crypto_aead_xchacha20poly1305_ietf_decrypt(
@@ -94,7 +94,7 @@ class Cipher implements CipherContract
         return $unserialize ? unserialize($decrypted) : $decrypted;
     }
 
-    protected function parseKey(string $key): string
+    protected function parseKey(#[SensitiveParameter] string $key): string
     {
         if (strlen($key) !== SODIUM_CRYPTO_AEAD_XCHACHA20POLY1305_IETF_KEYBYTES && str_contains($key, ':')) {
             $key = Bin2Base64::decode($key);
