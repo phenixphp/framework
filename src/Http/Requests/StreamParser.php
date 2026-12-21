@@ -126,6 +126,7 @@ class StreamParser extends BodyParser
 
             // Multipart parsing can stop at the closing boundary before reaching EOF.
             while ($limitedBody->read() !== null) {
+                // Discard the multipart epilogue so its bytes count toward the body size limit.
             }
         } finally {
             $iterator->dispose();

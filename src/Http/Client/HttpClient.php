@@ -10,21 +10,16 @@ use Amp\Http\Client\Form;
 use Amp\Http\Client\HttpClient as AmpHttpClient;
 use Amp\Http\Client\HttpClientBuilder;
 use Amp\Http\Client\Request;
-use Amp\Sync\LocalSemaphore;
-use Amp\Sync\Semaphore;
 use Closure;
 use Phenix\Contracts\Arrayable;
 use Phenix\Http\Client\Concerns\CaptureRequests;
 use Phenix\Http\Client\Concerns\HasAuthorization;
 use Phenix\Http\Client\Concerns\HasTls;
+use Phenix\Http\Client\Concerns\SendsPooledRequests;
 use Phenix\Http\Client\Interceptors\RetryRequests;
 use Phenix\Http\Constants\HttpMethod;
 use Psr\Http\Message\UriInterface;
-use Throwable;
 
-use function Amp\async;
-use function Amp\Future\await;
-use function Amp\Future\awaitAll;
 use function is_array;
 
 class HttpClient
@@ -32,6 +27,7 @@ class HttpClient
     use CaptureRequests;
     use HasAuthorization;
     use HasTls;
+    use SendsPooledRequests;
 
     protected AmpHttpClient $client;
 
@@ -154,31 +150,6 @@ class HttpClient
         return $response;
     }
 
-    /**
-     * @param Closure(Pool): array<array-key, Closure(HttpClient): Response> $closure
-     * @param int|null $concurrency
-     * @return array<array-key, Response>
-     */
-    public function pool(Closure $closure, int|null $concurrency = 0): array
-    {
-        $requests = $closure(new Pool());
-        $semaphore = $concurrency !== null && $concurrency > 0 ? new LocalSemaphore($concurrency) : null;
-        $futures = [];
-
-        foreach ($requests as $key => $request) {
-            $futures[$key] = async(fn (): Response => $this->executePoolRequest($request, $semaphore));
-        }
-
-        try {
-            return await($futures);
-        } catch (Throwable $exception) {
-            // Observe sibling failures and let outstanding requests release their slots.
-            awaitAll($futures);
-
-            throw $exception;
-        }
-    }
-
     protected function call(
         HttpMethod $method,
         UriInterface|string $url,
@@ -257,23 +228,5 @@ class HttpClient
         $encoded = json_encode($data);
 
         return $encoded !== false ? $encoded : '';
-    }
-
-    /**
-     * @param Closure(HttpClient): Response $request
-     */
-    protected function executePoolRequest(Closure $request, Semaphore|null $semaphore): Response
-    {
-        if ($semaphore === null) {
-            return $request($this);
-        }
-
-        $lock = $semaphore->acquire();
-
-        try {
-            return $request($this);
-        } finally {
-            $lock->release();
-        }
     }
 }
