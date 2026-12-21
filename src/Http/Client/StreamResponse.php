@@ -39,6 +39,11 @@ class StreamResponse
         return $this->body->read();
     }
 
+    public function close(): void
+    {
+        $this->body->close();
+    }
+
     public function each(Closure $closure): self
     {
         $totalBytesRead = 0;
@@ -60,7 +65,6 @@ class StreamResponse
 
     public function save(string $path, Closure|null $progress = null): int
     {
-        $completed = false;
         $totalBytesWritten = 0;
         $temporaryPath = $this->temporaryPath($path);
         $file = File::openFile($temporaryPath, 'w');
@@ -80,17 +84,21 @@ class StreamResponse
                     }
                 }
             }
-
-            $completed = true;
-        } finally {
-            $file->close();
-
-            if (! $completed) {
-                $this->discardTemporaryFile($temporaryPath);
+        } catch (Throwable $exception) {
+            try {
+                $file->close();
+            } catch (Throwable $closeException) {
+                report($closeException);
             }
+
+            $this->discardTemporaryFile($temporaryPath);
+
+            throw $exception;
         }
 
         try {
+            $file->close();
+
             File::move($temporaryPath, $path);
         } catch (Throwable $exception) {
             $this->discardTemporaryFile($temporaryPath);

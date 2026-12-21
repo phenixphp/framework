@@ -19,7 +19,7 @@ trait HasTls
         $connectionFactory = new DefaultConnectionFactory(connectContext: $connectContext);
 
         $this->builder = $this->builder->usingPool(new UnlimitedConnectionPool($connectionFactory));
-        $this->client = $this->builder->build();
+        $this->rebuildClient();
 
         return $this;
     }

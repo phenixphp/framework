@@ -84,6 +84,7 @@ class Request implements Arrayable
     public function setBody(ReadableStream|string $body): void
     {
         $this->request->setBody($body);
+        $this->body = null;
     }
 
     public function getMethod(): string
@@ -103,28 +104,28 @@ class Request implements Arrayable
 
     public function route(string|null $key = null, string|int|null $default = null): RouteAttributes|string|int|null
     {
-        if ($key) {
+        if ($key !== null) {
             return $this->routeAttributes->get($key, $default);
         }
 
         return $this->routeAttributes;
     }
 
-    public function query(string|null $key = null, array|string|int|null $default = null): Query|array|string|null
+    public function query(string|null $key = null, array|string|int|null $default = null): Query|array|string|int|null
     {
-        if ($key) {
+        if ($key !== null) {
             return $this->query->parameter($key) ?? $default;
         }
 
         return $this->query;
     }
 
-    public function body(string|null $key = null, array|string|int|null $default = null): BodyParser|BufferedFile|array|string|int|null
+    public function body(string|null $key = null, array|string|int|null $default = null): BodyParser|BufferedFile|array|string|int|float|bool|null
     {
         $body = $this->bodyParser();
 
-        if ($key) {
-            return $body->hasFile($key) ? $body->getFile($key) : $body->get($key, $default);
+        if ($key !== null) {
+            return $body->get($key, $default);
         }
 
         return $body;
@@ -132,7 +133,7 @@ class Request implements Arrayable
 
     public function session(string|null $key = null, array|string|int|null $default = null): Session|array|string|int|null
     {
-        if ($key) {
+        if ($key !== null) {
             return $this->session?->get($key, $default);
         }
 
@@ -142,6 +143,27 @@ class Request implements Arrayable
     public function ip(): Ip
     {
         return $this->ip ??= Ip::make($this->request);
+    }
+
+    public function input(string $key, mixed $default = null): mixed
+    {
+        $parser = $this->bodyParser();
+
+        if ($parser->has($key) && ! $parser->hasFile($key)) {
+            return $parser->get($key);
+        }
+
+        return $this->query->parameter($key) ?? $default;
+    }
+
+    public function file(string $key): BufferedFile|null
+    {
+        return $this->bodyParser()->getFile($key);
+    }
+
+    public function all(): array
+    {
+        return $this->bodyParser()->toArray() + $this->query->parameters();
     }
 
     public function toArray(): array

@@ -20,9 +20,11 @@ use Phenix\Http\Client\Concerns\HasTls;
 use Phenix\Http\Client\Interceptors\RetryRequests;
 use Phenix\Http\Constants\HttpMethod;
 use Psr\Http\Message\UriInterface;
+use Throwable;
 
 use function Amp\async;
 use function Amp\Future\await;
+use function Amp\Future\awaitAll;
 use function is_array;
 
 class HttpClient
@@ -35,7 +37,7 @@ class HttpClient
 
     protected HttpClientBuilder $builder;
 
-    protected Request $request;
+    private RetryRequests|null $retryPolicy = null;
 
     protected array $headers = [];
 
@@ -43,14 +45,19 @@ class HttpClient
     {
         $this->builder = new HttpClientBuilder();
         $this->client = $this->builder->build();
-        $this->headers = [];
     }
 
     public function withHeaders(array $headers): self
     {
-        $this->headers = [...$this->headers, ...$headers];
+        $pending = $this->pending();
+        $pending->headers = [...$this->headers, ...array_change_key_case($headers)];
 
-        return $this;
+        return $pending;
+    }
+
+    public function pending(): self
+    {
+        return clone $this;
     }
 
     public function withClient(AmpHttpClient $client): self
@@ -62,18 +69,8 @@ class HttpClient
 
     public function retry(int $times, Closure|int $sleepMilliseconds = 0, callable|null $when = null): self
     {
-        if ($times <= 0) {
-            $this->builder = $this->builder->retry(2);
-            $this->client = $this->builder->build();
-
-            return $this;
-        }
-
-        $this->builder = $this->builder
-            ->retry(0)
-            ->intercept(new RetryRequests($times, $sleepMilliseconds, $when));
-
-        $this->client = $this->builder->build();
+        $this->retryPolicy = $times > 0 ? new RetryRequests($times, $sleepMilliseconds, $when) : null;
+        $this->rebuildClient();
 
         return $this;
     }
@@ -81,9 +78,18 @@ class HttpClient
     public function listen(EventListener $eventListener): self
     {
         $this->builder = $this->builder->listen($eventListener);
-        $this->client = $this->builder->build();
+        $this->rebuildClient();
 
         return $this;
+    }
+
+    protected function rebuildClient(): void
+    {
+        $builder = $this->retryPolicy === null
+            ? $this->builder
+            : $this->builder->retry(0)->intercept($this->retryPolicy);
+
+        $this->client = $builder->build();
     }
 
     public function log(string $path): self
@@ -163,7 +169,14 @@ class HttpClient
             $futures[$key] = async(fn (): Response => $this->executePoolRequest($request, $semaphore));
         }
 
-        return await($futures);
+        try {
+            return await($futures);
+        } catch (Throwable $exception) {
+            // Observe sibling failures and let outstanding requests release their slots.
+            awaitAll($futures);
+
+            throw $exception;
+        }
     }
 
     protected function call(

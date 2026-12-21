@@ -17,7 +17,7 @@ class ResponseHeaders implements Middleware
     /**
      * @var array<int, HeaderBuilder>
      */
-    protected array $builders;
+    protected array $builders = [];
 
     public function __construct()
     {

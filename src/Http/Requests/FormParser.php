@@ -16,6 +16,7 @@ use function Amp\Http\Server\FormParser\parseContentBoundary;
 use function is_array;
 use function is_null;
 use function is_numeric;
+use function substr_count;
 
 class FormParser extends BodyParser
 {
@@ -42,7 +43,7 @@ class FormParser extends BodyParser
     public function get(string $key, array|string|int|null $default = null): BufferedFile|array|string|int|null
     {
         if ($this->hasFile($key)) {
-            return $this->getFile($key, $default);
+            return $this->getFile($key);
         }
 
         return $this->form->getValue($key) ?? $default;
@@ -57,10 +58,6 @@ class FormParser extends BodyParser
     {
         $value = $this->get($key);
 
-        if (! $value) {
-            return null;
-        }
-
         return is_numeric($value) ? (int) $value : null;
     }
 
@@ -69,7 +66,7 @@ class FormParser extends BodyParser
         return $this->form->hasFile($key);
     }
 
-    public function getFile(string $key, array|string|int|null $default = null): BufferedFile|null
+    public function getFile(string $key): BufferedFile|null
     {
         return $this->form->getFile($key);
     }
@@ -81,10 +78,10 @@ class FormParser extends BodyParser
 
     public function toArray(): array
     {
-        return [
-            ...$this->prepare($this->form->getValues()),
-            ...$this->prepare($this->form->getFiles()),
-        ];
+        return array_replace(
+            $this->prepare($this->form->getValues()),
+            $this->prepare($this->form->getFiles())
+        );
     }
 
     protected function parse(Request $request): self
@@ -97,7 +94,13 @@ class FormParser extends BodyParser
             throw new HttpErrorException(HttpStatus::PAYLOAD_TOO_LARGE, 'Request body is too large', $exception);
         }
 
-        $this->form = (new AmpFormParser($this->fieldCountLimit))->parseBody($body, $boundary);
+        $fieldLimit = $this->fieldCountLimit ?? ((int) ini_get('max_input_vars') ?: 1000);
+
+        if ($boundary === '' && $body !== '' && substr_count($body, '&') >= $fieldLimit) {
+            throw new HttpErrorException(HttpStatus::BAD_REQUEST, 'Maximum number of variables exceeded');
+        }
+
+        $this->form = (new AmpFormParser($fieldLimit))->parseBody($body, $boundary);
 
         return $this;
     }

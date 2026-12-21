@@ -18,7 +18,7 @@ class Response
 {
     protected ReadableStream|string $body;
     protected HttpStatus $status;
-    protected array $headers;
+    protected array $headers = [];
     protected Trailers|null $trailers;
 
     public function __construct()
@@ -101,12 +101,18 @@ class Response
 
     public function send(): ServerResponse
     {
-        return new ServerResponse(
+        $response = new ServerResponse(
             $this->status->value,
             $this->headers,
             $this->body,
             $this->trailers
         );
+
+        if ($this->body instanceof ReadableStream) {
+            $response->onDispose($this->body->close(...));
+        }
+
+        return $response;
     }
 
     /**
