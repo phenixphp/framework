@@ -72,6 +72,49 @@ class HttpMessageLifecycleTest extends TestCase
         $this->assertSame($request->toArray(), $request->all());
     }
 
+    public function testSharedValidatorKeepsResultsSeparateAcrossRequests(): void
+    {
+        $validator = (new Validator())->stopOnFailure();
+        $first = new CustomValidatorRequest(
+            $this->request('application/json', '{"name":"Taylor","email":"taylor@example.org"}'),
+            $validator
+        );
+        $second = new CustomValidatorRequest(
+            $this->request('application/json', '{"name":"Alex","email":"alex@example.org"}'),
+            $validator
+        );
+
+        $this->assertSame('Taylor', $first->validated()['name']);
+        $this->assertSame('Alex', $second->validated()['name']);
+        $this->assertSame('Taylor', $first->validated()['name']);
+        $second->setBody('{}');
+        $this->assertCount(1, $second->errors());
+        $this->assertTrue($first->isValid());
+        $this->assertSame([], $first->errors());
+        $this->assertSame('Taylor', $first->validated()['name']);
+        $this->assertSame([], $validator->failing());
+    }
+
+    public function testClonedFormRequestCanReplaceItsBodyIndependently(): void
+    {
+        $original = new StoreUserRequest(
+            $this->request('application/json', '{"name":"Taylor","email":"taylor@example.org"}')
+        );
+        $this->assertTrue($original->isValid());
+        $body = $original->getBody();
+        $copy = clone $original;
+        $this->assertSame('Taylor', $copy->validated()['name']);
+        $copy->setBody('{"name":"Alex","email":"alex@example.org"}');
+
+        $this->assertSame('Alex', $copy->validated()['name']);
+        $this->assertSame('Taylor', $original->validated()['name']);
+        $this->assertSame($body, $original->getBody());
+        $original->setBody('{}');
+        $this->assertFalse($original->isValid());
+        $this->assertSame([], $copy->errors());
+        $this->assertSame('Alex', $copy->validated()['name']);
+    }
+
     public function testCustomValidatorIsAppliedToEachBody(): void
     {
         $valid = '{"name":"Taylor","email":"taylor@example.org"}';
@@ -86,6 +129,7 @@ class HttpMessageLifecycleTest extends TestCase
         $request->setBody($valid);
         $this->assertSame('Taylor', $request->validated()['name']);
         $this->assertSame([], $request->errors());
+        $this->assertSame(3, $request->rulesCalls);
     }
 
     public function testFormRequestValidatesReplacementInBothDirections(): void

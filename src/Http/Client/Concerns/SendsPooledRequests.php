@@ -32,21 +32,29 @@ trait SendsPooledRequests
     {
         $requests = $closure(new Pool());
         $semaphore = $concurrency !== null && $concurrency > 0 ? new LocalSemaphore($concurrency) : null;
+        $deadline = new DeferredCancellation();
+        $cancellation = $deadline->getCancellation();
         $futures = [];
 
         foreach ($requests as $key => $request) {
-            $futures[$key] = async(fn (): Response => $this->executePoolRequest($request, $semaphore));
+            // Check after acquiring a slot, immediately before invoking the caller's code.
+            $guarded = static function (HttpClient $client) use ($request, $cancellation): Response {
+                $cancellation->throwIfRequested();
+
+                return $request($client);
+            };
+
+            $futures[$key] = async(fn (): Response => $this->executePoolRequest($guarded, $semaphore));
         }
 
         try {
             return await($futures);
         } catch (Throwable $exception) {
             // Keep the timer referenced even when a sibling only awaits the caller.
-            $deadline = new DeferredCancellation();
             $timer = EventLoop::delay(self::POOL_FAILURE_GRACE_SECONDS, static fn () => $deadline->cancel());
 
             try {
-                awaitAll($futures, $deadline->getCancellation());
+                awaitAll($futures, $cancellation);
             } catch (CancelledException) {
                 foreach ($futures as $future) {
                     $future->ignore();

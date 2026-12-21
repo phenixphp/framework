@@ -10,10 +10,19 @@ use Tests\Feature\Requests\StoreUserRequest;
 
 class CustomValidatorRequest extends StoreUserRequest
 {
+    public int $rulesCalls = 0;
+
     public function __construct(Request $request, Validator $validator)
     {
         parent::__construct($request);
 
         $this->validator = $validator;
+    }
+
+    public function rules(): array
+    {
+        $this->rulesCalls++;
+
+        return parent::rules();
     }
 }

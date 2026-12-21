@@ -157,15 +157,17 @@ class HttpClientLifecycleTest extends TestCase
         );
     }
 
-    public function testPoolCanReportFailureBeforeASiblingNeedsTheCallerToResume(): void
+    public function testPoolSkipsQueuedWorkWhenAnActiveRequestWaitsForTheCaller(): void
     {
         $failure = new RuntimeException('First failure');
         $signal = new DeferredFuture();
         $finished = new DeferredFuture();
+        $queued = new DeferredFuture();
+        $client = new HttpClient();
         $watchdog = EventLoop::delay(2, static fn () => $signal->complete());
 
         try {
-            (new HttpClient())->pool(static fn (): array => [
+            $client->pool(static fn (): array => [
                 static fn (): never => throw $failure,
                 static function () use ($signal, $finished): never {
                     $signal->getFuture()->await();
@@ -173,12 +175,63 @@ class HttpClientLifecycleTest extends TestCase
 
                     throw new RuntimeException('Late failure');
                 },
+                static function () use ($queued): never {
+                    $queued->complete();
+
+                    throw new RuntimeException('Queued request started');
+                },
             ], concurrency: 1);
             $this->fail('Expected the first failure.');
         } catch (RuntimeException $exception) {
             $this->assertSame($failure, $exception);
             $this->assertFalse($signal->isComplete());
             $signal->complete();
+            $finished->getFuture()->await();
+            delay(0);
+        } finally {
+            EventLoop::cancel($watchdog);
+        }
+
+        $this->assertFalse($queued->isComplete());
+
+        $next = new RuntimeException('Independent failure');
+
+        try {
+            $client->pool(static fn (): array => [static fn (): never => throw $next], concurrency: 1);
+            $this->fail('Expected a fresh pool to run.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame($next, $exception);
+        }
+    }
+
+    public function testUnlimitedPoolLetsActiveWorkFinishAfterFailure(): void
+    {
+        $failure = new RuntimeException('First failure');
+        $active = new DeferredFuture();
+        $resume = new DeferredFuture();
+        $finished = new DeferredFuture();
+        $watchdog = EventLoop::delay(2, static fn () => $resume->complete());
+
+        try {
+            (new HttpClient())->pool(static fn (): array => [
+                static function () use ($active, $resume, $finished): never {
+                    $active->complete();
+                    $resume->getFuture()->await();
+                    $finished->complete();
+
+                    throw new RuntimeException('Late failure');
+                },
+                static function () use ($active, $failure): never {
+                    $active->getFuture()->await();
+
+                    throw $failure;
+                },
+            ]);
+            $this->fail('Expected the first failure.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame($failure, $exception);
+            $this->assertFalse($resume->isComplete());
+            $resume->complete();
             $finished->getFuture()->await();
             delay(0);
         } finally {
