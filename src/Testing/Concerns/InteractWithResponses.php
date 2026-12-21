@@ -160,7 +160,7 @@ trait InteractWithResponses
         );
     }
 
-    private function resolveRequestUri(string $path, array $parameters = []): string
+    protected function resolveRequestUri(string $path, array $parameters = []): string
     {
         if (! $this->isAbsoluteUri($path)) {
             $path = Url::to($path, $parameters);

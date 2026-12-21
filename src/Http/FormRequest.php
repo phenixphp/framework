@@ -20,7 +20,6 @@ abstract class FormRequest extends Request
         parent::setBody($body);
 
         $this->isValid = null;
-        $this->validator = null;
     }
 
     public function isValid(): bool
@@ -32,16 +31,16 @@ abstract class FormRequest extends Request
 
     protected function validateInput(): Validator
     {
-        if ($this->validator !== null) {
+        if ($this->isValid !== null && $this->validator !== null) {
             return $this->validator;
         }
 
-        $validator = new Validator();
+        $validator = $this->validator ??= new Validator();
         $validator->setRules($this->rules());
         $validator->setData($this->toArray());
         $this->isValid = $validator->passes();
 
-        return $this->validator = $validator;
+        return $validator;
     }
 
     public function errors(): array

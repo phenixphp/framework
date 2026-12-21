@@ -49,6 +49,8 @@ class HttpBodyLimitTest extends TestCase
     public function testUrlEncodedFormsCanExceedTheTransportDefaultWithinTheirRouteLimit(): void
     {
         Config::set('app.key', Crypto::generateEncodedKey());
+        Config::set('app.url', 'http://127.0.0.1:0');
+
         Route::post('/large-form', static fn (LargeStreamedRequest $request): Response =>
             response()->json(['size' => strlen($request->input('data'))]));
 
@@ -66,7 +68,7 @@ class HttpBodyLimitTest extends TestCase
                         $withLength ? $bytes : null,
                         'application/x-www-form-urlencoded'
                     );
-                    $request = new Request(Config::get('app.url') . '/large-form', 'POST', $content);
+                    $request = new Request($this->resolveRequestUri('/large-form'), 'POST', $content);
                     $response = $client->request($request);
                     $data = json_decode($response->getBody()->buffer(), true);
 

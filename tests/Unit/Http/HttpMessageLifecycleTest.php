@@ -18,8 +18,10 @@ use Phenix\Http\Requests\FormParser;
 use Phenix\Http\Requests\StreamParser;
 use Phenix\Http\Response as HttpResponse;
 use Phenix\Validation\Exceptions\InvalidData;
+use Phenix\Validation\Validator;
 use Tests\Feature\Requests\StoreUserRequest;
 use Tests\TestCase;
+use Tests\Unit\Http\Internal\CustomValidatorRequest;
 
 use function Amp\delay;
 use function strlen;
@@ -68,6 +70,22 @@ class HttpMessageLifecycleTest extends TestCase
         $request->setQueryParameter('page', '3');
         $request->removeQuery();
         $this->assertSame($request->toArray(), $request->all());
+    }
+
+    public function testCustomValidatorIsAppliedToEachBody(): void
+    {
+        $valid = '{"name":"Taylor","email":"taylor@example.org"}';
+        $validator = (new Validator())->stopOnFailure();
+        $request = new CustomValidatorRequest($this->request('application/json', $valid), $validator);
+
+        $this->assertTrue($request->isValid());
+        $this->assertSame('Taylor', $request->validated()['name']);
+        $request->setBody('{}');
+        $this->assertCount(1, $request->errors());
+        $this->assertFalse($request->isValid());
+        $request->setBody($valid);
+        $this->assertSame('Taylor', $request->validated()['name']);
+        $this->assertSame([], $request->errors());
     }
 
     public function testFormRequestValidatesReplacementInBothDirections(): void

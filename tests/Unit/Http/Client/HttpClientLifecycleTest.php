@@ -8,6 +8,7 @@ use Amp\ByteStream\ReadableIterableStream;
 use Amp\ByteStream\StreamException;
 use Amp\CancelledException;
 use Amp\DeferredCancellation;
+use Amp\DeferredFuture;
 use Amp\File\File as AmpFile;
 use Amp\Http\Client\Connection\ConnectionPool;
 use Amp\Http\Client\DelegateHttpClient;
@@ -154,6 +155,35 @@ class HttpClientLifecycleTest extends TestCase
             $cancellation->getCancellation(),
             $delegate
         );
+    }
+
+    public function testPoolCanReportFailureBeforeASiblingNeedsTheCallerToResume(): void
+    {
+        $failure = new RuntimeException('First failure');
+        $signal = new DeferredFuture();
+        $finished = new DeferredFuture();
+        $watchdog = EventLoop::delay(2, static fn () => $signal->complete());
+
+        try {
+            (new HttpClient())->pool(static fn (): array => [
+                static fn (): never => throw $failure,
+                static function () use ($signal, $finished): never {
+                    $signal->getFuture()->await();
+                    $finished->complete();
+
+                    throw new RuntimeException('Late failure');
+                },
+            ], concurrency: 1);
+            $this->fail('Expected the first failure.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame($failure, $exception);
+            $this->assertFalse($signal->isComplete());
+            $signal->complete();
+            $finished->getFuture()->await();
+            delay(0);
+        } finally {
+            EventLoop::cancel($watchdog);
+        }
     }
 
     public function testPoolWaitsForQueuedRequestsBeforePropagatingTheFirstFailure(): void
