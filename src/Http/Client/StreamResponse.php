@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phenix\Http\Client;
 
 use Amp\ByteStream\Payload;
+use Amp\ByteStream\StreamException;
 use Amp\Http\Client\Response as ClientResponse;
 use Closure;
 use LogicException;
@@ -19,6 +20,8 @@ class StreamResponse
     private Payload $body;
 
     private bool $readLocked = false;
+
+    private bool $closed = false;
 
     public function __construct(private readonly ClientResponse $response)
     {
@@ -36,11 +39,20 @@ class StreamResponse
             throw new LogicException('The response stream cannot be read from inside a streaming callback.');
         }
 
+        if ($this->closed) {
+            return null;
+        }
+
         return $this->body->read();
     }
 
     public function close(): void
     {
+        if ($this->closed) {
+            return;
+        }
+
+        $this->closed = true;
         $this->body->close();
     }
 
@@ -65,6 +77,8 @@ class StreamResponse
 
     public function save(string $path, Closure|null $progress = null): int
     {
+        $this->assertOpenForSaving();
+
         $totalBytesWritten = 0;
         $temporaryPath = $this->temporaryPath($path);
         $file = File::openFile($temporaryPath, 'w');
@@ -84,6 +98,8 @@ class StreamResponse
                     }
                 }
             }
+
+            $this->assertOpenForSaving();
         } catch (Throwable $exception) {
             try {
                 $file->close();
@@ -98,6 +114,8 @@ class StreamResponse
 
         try {
             $file->close();
+
+            $this->assertOpenForSaving();
 
             File::move($temporaryPath, $path);
         } catch (Throwable $exception) {
@@ -157,6 +175,13 @@ class StreamResponse
     private function hasStatus(HttpStatus $status): bool
     {
         return $this->status() === $status->value;
+    }
+
+    private function assertOpenForSaving(): void
+    {
+        if ($this->closed) {
+            throw new StreamException('Cannot save a closed response stream.');
+        }
     }
 
     private function temporaryPath(string $path): string

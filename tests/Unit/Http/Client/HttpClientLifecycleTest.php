@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Unit\Http\Client;
 
+use Amp\ByteStream\ReadableIterableStream;
+use Amp\ByteStream\StreamException;
 use Amp\CancelledException;
 use Amp\DeferredCancellation;
 use Amp\File\File as AmpFile;
@@ -38,14 +40,71 @@ class HttpClientLifecycleTest extends TestCase
 
         $pending = $client->withHeaders(['Accept' => 'text/plain', 'Authorization' => 'old']);
         $pending->withBasicAuth('phenix', 'secret')->get('https://phenix.test/basic');
-        $client->withToken('token-value', 'Token')->get('https://phenix.test/token');
+        $pending->withToken('token-value', 'Token')->get('https://phenix.test/token');
+        $pending->get('https://phenix.test/previous');
         $client->get('https://phenix.test/public');
 
         $this->assertSame([
             ['text/plain', 'Basic ' . base64_encode('phenix:secret')],
-            [null, 'Token token-value'],
+            ['text/plain', 'Token token-value'],
+            ['text/plain', 'old'],
             [null, null],
         ], $headers);
+    }
+
+    public function testClosedFakeBodyCannotBeReadOrSaved(): void
+    {
+        $client = new HttpClient();
+        $client->fake(static fn (): string => 'unread');
+        $stream = $client->stream('https://phenix.test/download');
+        $this->assertInstanceOf(StreamResponse::class, $stream);
+
+        $stream->close();
+        $stream->close();
+
+        $this->assertNull($stream->read());
+        $this->expectException(StreamException::class);
+        $stream->save(sys_get_temp_dir() . DIRECTORY_SEPARATOR . bin2hex(random_bytes(8)));
+    }
+
+    public function testClosingFromProgressPreservesTheDestinationAndRemovesTemporaryFiles(): void
+    {
+        $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'phenix-download-' . bin2hex(random_bytes(8));
+        mkdir($directory);
+        $destination = $directory . DIRECTORY_SEPARATOR . 'download';
+
+        try {
+            foreach ([5, 11] as $abortAfter) {
+                file_put_contents($destination, 'original');
+                $stream = new StreamResponse(new Response(
+                    '1.1',
+                    200,
+                    null,
+                    [],
+                    new ReadableIterableStream(['first', 'second']),
+                    new Request('https://phenix.test/download')
+                ));
+
+                try {
+                    $stream->save($destination, static function (int $bytes, string $chunk, StreamResponse $stream) use ($abortAfter): void {
+                        if ($bytes === $abortAfter) {
+                            $stream->close();
+                        }
+                    });
+                    $this->fail('Expected the closed download to throw.');
+                } catch (StreamException) {
+                    $this->assertSame('original', file_get_contents($destination));
+                    $this->assertSame(['.', '..', 'download'], scandir($directory));
+                }
+            }
+
+            $empty = new StreamResponse(new Response('1.1', 200, null, [], '', new Request('https://phenix.test/download')));
+            $this->assertSame(0, $empty->save($destination));
+            $this->assertSame('', file_get_contents($destination));
+        } finally {
+            unlink($destination);
+            rmdir($directory);
+        }
     }
 
     public function testRetryReplacesThePreviousPolicyAndCanRestoreTheDefault(): void

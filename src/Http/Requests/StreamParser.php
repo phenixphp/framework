@@ -87,6 +87,10 @@ class StreamParser extends BodyParser
     {
         $body = $request->getBody();
 
+        if ($this->bodySizeLimit !== null) {
+            $body->increaseSizeLimit($this->bodySizeLimit);
+        }
+
         if (ContentType::fromValue($request->getHeader('content-type')) === ContentType::FORM_URLENCODED) {
             try {
                 $this->data = FormParser::fromRequest($request, [
@@ -141,10 +145,6 @@ class StreamParser extends BodyParser
     {
         $body = $request->getBody();
         $bytes = 0;
-
-        if ($this->bodySizeLimit !== null) {
-            $body->increaseSizeLimit($this->bodySizeLimit);
-        }
 
         while (($chunk = $body->read()) !== null) {
             $bytes += strlen($chunk);

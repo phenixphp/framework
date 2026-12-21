@@ -41,6 +41,35 @@ class HttpMessageLifecycleTest extends TestCase
         $this->assertSame(['rate' => 3], $request->toArray());
     }
 
+    public function testInputHelpersFollowChangesToTheCurrentUri(): void
+    {
+        $incoming = $this->request('application/json', '{"name":null,"enabled":false,"count":0}');
+        $request = new Request($incoming);
+
+        $request->setQueryParameter('source', 'updated');
+        $request->addQueryParameter('page', '2');
+        $this->assertSame('updated', $request->query('source'));
+        $this->assertSame('2', $request->input('page'));
+        $this->assertSame('updated', $request->all()['source']);
+
+        $incoming->setQueryParameter('source', 'amp');
+        $this->assertSame('amp', $request->input('source'));
+        $request->setQueryParameters(['name' => 'query', 'enabled' => '1', 'count' => '2']);
+        $this->assertSame(['name' => null, 'enabled' => false, 'count' => 0], $request->toArray());
+        $this->assertNull($request->input('name'));
+        $this->assertFalse($request->all()['enabled']);
+        $this->assertSame(0, $request->input('count'));
+
+        $request->replaceQueryParameters(['source' => 'replaced']);
+        $this->assertSame('replaced', $request->query()->parameter('source'));
+        $request->removeQueryParameter('source');
+        $this->assertSame('fallback', $request->input('source', 'fallback'));
+
+        $request->setQueryParameter('page', '3');
+        $request->removeQuery();
+        $this->assertSame($request->toArray(), $request->all());
+    }
+
     public function testFormRequestValidatesReplacementInBothDirections(): void
     {
         $valid = '{"name":"Taylor","email":"taylor@example.org"}';

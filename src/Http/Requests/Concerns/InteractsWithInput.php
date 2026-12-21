@@ -28,7 +28,7 @@ trait InteractsWithInput
             return $parser->get($key);
         }
 
-        return $this->query->parameter($key) ?? $default;
+        return $this->currentQuery()->parameter($key) ?? $default;
     }
 
     public function file(string $key): BufferedFile|null
@@ -38,7 +38,7 @@ trait InteractsWithInput
 
     public function all(): array
     {
-        return $this->bodyParser()->toArray() + $this->query->parameters();
+        return $this->bodyParser()->toArray() + $this->currentQuery()->parameters();
     }
 
     public function toArray(): array

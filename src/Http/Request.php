@@ -40,8 +40,6 @@ class Request implements Arrayable
 
     protected BodyParser|null $body;
 
-    protected readonly Query $query;
-
     protected readonly RouteAttributes|null $routeAttributes;
 
     protected Session|null $session;
@@ -62,7 +60,6 @@ class Request implements Arrayable
             $this->session = new Session($request->getAttribute(ServerSession::class));
         }
 
-        $this->query = Query::fromUri($request->getUri());
         $this->routeAttributes = new RouteAttributes($routeAttributes);
         $this->body = null;
     }
@@ -114,11 +111,13 @@ class Request implements Arrayable
 
     public function query(string|null $key = null, array|string|int|null $default = null): Query|array|string|int|null
     {
+        $query = $this->currentQuery();
+
         if ($key !== null) {
-            return $this->query->parameter($key) ?? $default;
+            return $query->parameter($key) ?? $default;
         }
 
-        return $this->query;
+        return $query;
     }
 
     public function session(string|null $key = null, array|string|int|null $default = null): Session|array|string|int|null
@@ -133,6 +132,11 @@ class Request implements Arrayable
     public function ip(): Ip
     {
         return $this->ip ??= Ip::make($this->request);
+    }
+
+    protected function currentQuery(): Query
+    {
+        return Query::fromUri($this->request->getUri());
     }
 
     protected function mode(): RequestMode
