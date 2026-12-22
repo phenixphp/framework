@@ -2,101 +2,106 @@
 
 declare(strict_types=1);
 
+namespace Tests\Feature\Session;
+
+use Phenix\Database\Constants\Connection;
 use Phenix\Facades\Config;
 use Phenix\Facades\Crypto;
 use Phenix\Facades\Route;
 use Phenix\Http\Request;
 use Phenix\Http\Response;
-use Phenix\Http\Session;
-use Phenix\Session\Constants\Driver;
+use Phenix\Redis\ClientWrapper;
+use Tests\TestCase;
+use Throwable;
 
-beforeEach(function (): void {
-    Config::set('app.key', Crypto::generateEncodedKey());
-});
+use function Amp\Redis\createRedisClient;
 
-afterEach(function (): void {
-    $this->app->stop();
-});
+class SessionMiddlewareTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
 
-it('initializes the session middleware with local driver', function (): void {
-    Route::get('/', function (Request $request): Response {
-        expect($request->session())->toBeInstanceOf(Session::class);
+        Config::set('app.key', Crypto::generateEncodedKey());
+    }
 
-        $request->session()->put('name', 'John Doe');
+    public function test_persists_data_between_http_requests_with_local_storage(): void
+    {
+        Config::set('session.driver', 'local');
 
-        return response()->plain('Hello');
-    });
+        $this->registerRoutes();
+        $this->app->run();
 
-    Route::get('/name', function (Request $request): Response {
-        expect($request->getHeaders())->toHaveKey('cookie');
+        $response = $this->get('/save')->assertOk();
+        $setCookie = $response->getHeader('set-cookie');
+        self::assertNotNull($setCookie);
+        self::assertStringContainsString('HttpOnly', $setCookie);
+        self::assertStringContainsString('SameSite=Lax', $setCookie);
 
-        return response()->plain('Hello');
-    });
+        $cookie = explode(';', $setCookie, 2)[0];
+        $this->get('/check', headers: ['Cookie' => $cookie])->assertOk();
+    }
 
-    $this->app->run();
+    public function test_emits_a_secure_cookie(): void
+    {
+        Config::set('session.secure', true);
 
-    $response = $this->get('/')
-        ->assertOk();
+        $this->registerRoutes();
+        $this->app->run();
 
-    expect($response->getHeaders())->toHaveKey('set-cookie');
-    expect($response->getHeader('set-cookie'))
-        ->toContain('HttpOnly')
-        ->toContain('SameSite=Lax');
+        $response = $this->get('/save')->assertOk();
+        $setCookie = $response->getHeader('set-cookie');
+        self::assertNotNull($setCookie);
+        self::assertStringContainsString('HttpOnly', $setCookie);
+        self::assertStringContainsString('; Secure', $setCookie);
+    }
 
-    $this->get(path: '/name', headers: ['Cookie' => $response->getHeader('set-cookie')])
-        ->assertOk();
-});
+    public function test_persists_data_in_redis_with_the_configured_ttl(): void
+    {
+        $redis = new ClientWrapper(createRedisClient(getenv('REDIS_TEST_URI') ?: 'redis://127.0.0.1:6379/15'));
 
-it('initializes the session middleware in secure mode', function () {
-    Config::set('session.secure', true);
+        try {
+            $redis->execute('PING');
+        } catch (Throwable $error) {
+            self::markTestSkipped("A real Redis server is required: {$error->getMessage()}");
+        }
 
-    Route::get('/', function (Request $request): Response {
-        expect($request->session())->toBeInstanceOf(Session::class);
+        $this->app->swap(Connection::redis('default'), $redis);
+        Config::set('session.driver', 'redis');
+        Config::set('session.lifetime', 2);
+        $this->registerRoutes();
+        $this->app->run();
 
-        $request->session()->put('name', 'John Doe');
+        $response = $this->get('/save')->assertOk();
+        $setCookie = $response->getHeader('set-cookie');
+        self::assertNotNull($setCookie);
+        $cookie = explode(';', $setCookie, 2)[0];
+        $id = explode('=', $cookie, 2)[1];
+        $key = "session:{$id}";
 
-        return response()->plain('Hello');
-    });
+        try {
+            $this->get('/check', headers: ['Cookie' => $cookie])->assertOk();
+            $ttl = $redis->execute('TTL', $key);
+            self::assertIsInt($ttl);
+            self::assertGreaterThan(60, $ttl);
+            self::assertLessThanOrEqual(120, $ttl);
+        } finally {
+            $redis->execute('DEL', $key);
+        }
+    }
 
-    $this->app->run();
+    private function registerRoutes(): void
+    {
+        Route::get('/save', static function (Request $request): Response {
+            $request->session()->put('name', 'John Doe');
 
-    $response = $this->get('/')
-        ->assertOk();
+            return response()->plain('Saved');
+        });
 
-    expect($response->getHeaders())->toHaveKey('set-cookie');
-    expect($response->getHeader('set-cookie'))
-        ->toContain('HttpOnly')
-        ->toContain('Secure');
-});
+        Route::get('/check', static function (Request $request): Response {
+            self::assertSame('John Doe', $request->session()->get('name'));
 
-it('initializes the session middleware with redis driver', function () {
-    Config::set('session.driver', Driver::REDIS->value);
-
-    Route::get('/', function (Request $request): Response {
-        expect($request->session())->toBeInstanceOf(Session::class);
-
-        return response()->plain('Hello');
-    });
-
-    $this->app->run();
-
-    $this->get('/')
-        ->assertOk();
-});
-
-it('initializes the session middleware with redis driver and user credentials', function () {
-    Config::set('session.driver', Driver::REDIS->value);
-    Config::set('database.redis.connections.default.username', 'root');
-    Config::set('database.redis.connections.default.password', 'password');
-
-    Route::get('/', function (Request $request): Response {
-        expect($request->session())->toBeInstanceOf(Session::class);
-
-        return response()->plain('Hello');
-    });
-
-    $this->app->run();
-
-    $this->get('/')
-        ->assertOk();
-});
+            return response()->plain('Found');
+        });
+    }
+}

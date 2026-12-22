@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Phenix\Http;
 
 use Amp\Http\Server\Session\Session as ServerSession;
+use Closure;
+use Throwable;
 
 class Session
 {
@@ -25,9 +27,10 @@ class Session
 
     public function put(string $name, mixed $value): void
     {
-        $this->lock();
-        $this->set($name, $value);
-        $this->commit();
+        $this->withLock(function () use ($name, $value): void {
+            $this->set($name, $value);
+            $this->commit();
+        });
     }
 
     public function has(string $name): bool
@@ -37,21 +40,23 @@ class Session
 
     public function delete(string $name): void
     {
-        $this->session->lock();
-        $this->session->unset($name);
-        $this->session->commit();
+        $this->withLock(function () use ($name): void {
+            $this->session->unset($name);
+            $this->session->commit();
+        });
     }
 
     public function clear(): void
     {
-        $this->session->lock();
-        $this->session->destroy();
+        $this->withLock($this->session->destroy(...));
     }
 
     public function refresh(): void
     {
-        $this->session->lock();
-        $this->session->regenerate();
+        $this->withLock(function (): void {
+            $this->session->regenerate();
+            $this->session->unlock();
+        });
     }
 
     public function getId(): string|null
@@ -102,5 +107,19 @@ class Session
     public function getData(): array
     {
         return $this->session->getData();
+    }
+
+    /** @param Closure():void $operation Operation that consumes the acquired lock on success. */
+    private function withLock(Closure $operation): void
+    {
+        $this->lock();
+
+        try {
+            $operation();
+        } catch (Throwable $error) {
+            $this->unlock();
+
+            throw $error;
+        }
     }
 }
