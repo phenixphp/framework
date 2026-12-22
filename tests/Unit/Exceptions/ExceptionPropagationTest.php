@@ -13,6 +13,7 @@ use Amp\Http\Server\Request;
 use Amp\Parallel\Worker\Execution;
 use Amp\Parallel\Worker\WorkerPool;
 use Amp\Socket\InternetAddress;
+use Closure;
 use InvalidArgumentException;
 use League\Uri\Http;
 use LogicException;
@@ -53,14 +54,24 @@ class ExceptionPropagationTest extends TestCase
         $client = $this->createStub(Client::class);
         $client->method('getRemoteAddress')->willReturn(new InternetAddress('127.0.0.1', 8080));
         $request = new Request($client, 'GET', Http::new('http://localhost/test'));
-        $response = (new ExceptionHandler(new ErrorHandler()))->handleException($request, $error);
+        $contents = $this->captureErrorLog(function () use ($request, $error, $status, $message, $debug): void {
+            $response = (new ExceptionHandler(new ErrorHandler()))->handleException($request, $error);
 
-        self::assertSame($status, $response->getStatus());
+            self::assertSame($status, $response->getStatus());
 
-        $data = json_decode(buffer($response->getBody()), true, flags: JSON_THROW_ON_ERROR);
+            $data = json_decode(buffer($response->getBody()), true, flags: JSON_THROW_ON_ERROR);
 
-        self::assertSame($message, $data['error']);
-        self::assertSame($debug, isset($data['debug']));
+            self::assertSame($message, $data['error']);
+            self::assertSame($debug, isset($data['debug']));
+        });
+
+        if ($status === 409) {
+            self::assertSame('', $contents);
+
+            return;
+        }
+
+        self::assertStringContainsString('Failed to report ' . $error::class, $contents);
     }
 
     public static function errors(): iterable
@@ -76,26 +87,11 @@ class ExceptionPropagationTest extends TestCase
         $log = $this->createMock(Log::class);
         $log->expects(self::once())->method('error')->willThrowException(new LogicException('broken logger'));
         $this->app->swap(Log::class, $log);
-        $path = tempnam(sys_get_temp_dir(), 'phenix-report-');
+        $contents = $this->captureErrorLog(fn () => report(new RuntimeException('private error')));
 
-        self::assertIsString($path);
-
-        $previous = ini_set('error_log', $path);
-
-        self::assertIsString($previous);
-
-        try {
-            report(new RuntimeException('private error'));
-
-            $contents = file_get_contents($path);
-            self::assertIsString($contents);
-            self::assertStringContainsString('Failed to report ' . RuntimeException::class, $contents);
-            self::assertStringNotContainsString('private error', $contents);
-            self::assertStringNotContainsString('broken logger', $contents);
-        } finally {
-            ini_set('error_log', $previous);
-            unlink($path);
-        }
+        self::assertStringContainsString('Failed to report ' . RuntimeException::class, $contents);
+        self::assertStringNotContainsString('private error', $contents);
+        self::assertStringNotContainsString('broken logger', $contents);
     }
 
     public function test_report_limits_causes_and_omits_their_messages(): void
@@ -250,6 +246,30 @@ class ExceptionPropagationTest extends TestCase
             self::assertInstanceOf(WorkerTaskException::class, $remote);
             self::assertSame(DecryptException::class, $remote->originalClass);
             self::assertSame(SodiumException::class, $remote->getPrevious()->originalClass);
+        }
+    }
+
+    private function captureErrorLog(Closure $callback): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'phenix-report-');
+
+        self::assertIsString($path);
+        $previous = ini_set('error_log', $path);
+
+        try {
+            self::assertIsString($previous);
+            $callback();
+
+            $contents = file_get_contents($path);
+            self::assertIsString($contents);
+
+            return $contents;
+        } finally {
+            if ($previous !== false) {
+                ini_set('error_log', $previous);
+            }
+
+            unlink($path);
         }
     }
 }
