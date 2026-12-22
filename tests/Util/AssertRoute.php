@@ -6,6 +6,9 @@ namespace Tests\Util;
 
 use Phenix\Http\Constants\HttpMethod;
 use Phenix\Routing\Router;
+use PHPUnit\Framework\Assert;
+
+use function get_class;
 
 class AssertRoute
 {
@@ -25,14 +28,14 @@ class AssertRoute
 
     public function methodIs(HttpMethod $method): self
     {
-        expect($this->route[0])->toBe($method);
+        Assert::assertSame($method, $this->route[0]);
 
         return $this;
     }
 
     public function pathIs(string $path): self
     {
-        expect($this->route[1])->toBe($path);
+        Assert::assertSame($path, $this->route[1]);
 
         return $this;
     }
@@ -41,21 +44,21 @@ class AssertRoute
     {
         $expected = array_map(fn ($middleware) => get_class($middleware), $this->route[3]);
 
-        expect($expected)->toMatchArray($middlewares);
+        Assert::assertSame($middlewares, $expected);
 
         return $this;
     }
 
     public function nameIs(string $name): self
     {
-        expect($this->route[4])->toBe($name);
+        Assert::assertSame($name, $this->route[4]);
 
         return $this;
     }
 
     public function containsParameters(array $parameters): self
     {
-        expect($this->route[5])->toMatchArray($parameters);
+        Assert::assertSame($parameters, $this->route[5]);
 
         return $this;
     }
