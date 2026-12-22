@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phenix\Routing;
 
 use Amp\Http\Server\Middleware;
+use Closure;
 use Phenix\Contracts\Arrayable;
 use Phenix\Http\Constants\HttpMethod;
 use Phenix\Http\Requests\ClosureRequestHandler;
@@ -16,6 +17,8 @@ class RouteBuilder implements Arrayable
     protected string|null $baseName = null;
 
     protected string $name = '';
+
+    private Closure|null $onChange = null;
 
     /**
      * @var array<int, string>
@@ -41,7 +44,10 @@ class RouteBuilder implements Arrayable
 
     public function name(string $name): self
     {
-        $this->name = $this->baseName . trim($name, '.');
+        $base = trim($this->baseName ?? '', '.');
+        $name = trim($name, '.');
+        $this->name = $base === '' || $name === '' ? $name : "{$base}.{$name}";
+        $this->changed();
 
         return $this;
     }
@@ -54,7 +60,22 @@ class RouteBuilder implements Arrayable
             $this->pushMiddleware(is_string($item) ? new $item() : $item);
         }
 
+        $this->changed();
+
         return $this;
+    }
+
+    /** @internal */
+    public function observeChanges(Closure $onChange): void
+    {
+        $this->onChange = $onChange;
+    }
+
+    protected function changed(): void
+    {
+        if ($this->onChange !== null) {
+            ($this->onChange)();
+        }
     }
 
     public function toArray(): array
@@ -71,9 +92,7 @@ class RouteBuilder implements Arrayable
 
     protected function extractParams(string $path): array
     {
-        preg_match_all('/\{(\w+)\}/', $path, $params);
-
-        return array_unique($params[1]);
+        return RouteTemplate::parameters($path);
     }
 
     protected function pushMiddleware(Middleware $middleware): void

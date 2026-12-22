@@ -12,6 +12,8 @@ use Phenix\Http\Response;
 use Phenix\Routing\Exceptions\RouteNotFoundException;
 use Phenix\Routing\Router;
 use Phenix\Routing\UrlGenerator;
+use Tests\TestCase;
+use Tests\Unit\Routing\Internal\NumericRouteName;
 
 beforeEach(function (): void {
     $this->key = Crypto::generateEncodedKey();
@@ -444,3 +446,28 @@ it('supports BackedEnum as route name', function (): void {
 
     expect($url)->toBe('http://127.0.0.1:1337/settings');
 });
+
+class UrlGeneratorTest extends TestCase
+{
+    public function testRelativeTemporaryUrlWithPatternPassesSignatureValidation(): void
+    {
+        Config::set('app.key', Crypto::generateEncodedKey());
+        $router = new Router();
+        $router->get('/items/{id:[0-9]{2}}', fn () => null)->name('items');
+        $urls = new UrlGenerator($router);
+        $path = $urls->temporarySignedRoute('items', 60, ['id' => 42], absolute: false);
+        $request = createRequest("http://localhost{$path}");
+
+        self::assertSame('/items/42', $request->getUri()->getPath());
+        self::assertTrue($urls->hasValidSignature($request, absolute: false));
+    }
+
+    public function testResolvesAnIntegerBackedEnumAsARouteName(): void
+    {
+        Config::set('app.key', Crypto::generateEncodedKey());
+        $router = new Router();
+        $router->get('/zero', fn () => null)->name('0');
+
+        self::assertSame('/zero', (new UrlGenerator($router))->route(NumericRouteName::Zero, absolute: false));
+    }
+}

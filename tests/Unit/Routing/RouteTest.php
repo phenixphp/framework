@@ -2,11 +2,17 @@
 
 declare(strict_types=1);
 
+use Amp\Http\Server\RequestHandler;
 use Phenix\Http\Constants\HttpMethod;
+use Phenix\Http\Request;
 use Phenix\Routing\Router;
+use PHPUnit\Framework\TestCase;
 use Tests\Unit\Routing\AcceptJsonResponses;
 use Tests\Unit\Routing\WelcomeController;
 use Tests\Util\AssertRoute;
+
+use function Amp\async;
+use function Amp\delay;
 
 it('adds get routes successfully', function (string $method, HttpMethod $httpMethod) {
     $router = new Router();
@@ -159,3 +165,79 @@ it('can create route group from group method', function () {
         ->nameIs('admin.users.index')
         ->pathIs('/admin/users');
 });
+
+class RouteTest extends TestCase
+{
+    public function testNestedGroupsInheritTheirPrefixAndName(): void
+    {
+        $router = new Router();
+        $router->prefix('/api/')->name('api')->group(function (Router $router): void {
+            $router->name('v1')->group(function (Router $router): void {
+                $router->group(function (Router $router): void {
+                    $router->get('/items/', fn () => null)->name('index');
+                });
+            });
+        });
+
+        $route = $router->toArray()[0];
+
+        self::assertSame('/api/items', $route[1]);
+        self::assertSame('api.v1.index', $route[4]);
+    }
+
+    public function testRootRoutesWithAndWithoutPrefix(): void
+    {
+        $router = new Router();
+        $router->get('/', fn () => null);
+        $router->prefix('//api//')->group(function (Router $router): void {
+            $router->get('/', fn () => null);
+        });
+
+        self::assertSame(['/', '/api'], array_column($router->toArray(), 1));
+    }
+
+    public function testLookupsReuseGroupsAndObserveBuilderChanges(): void
+    {
+        $router = new Router();
+        $calls = 0;
+        $route = null;
+        $router->group(function (Router $router) use (&$calls, &$route): void {
+            ++$calls;
+            $route = $router->get('/items', fn () => null)->name('items');
+        });
+
+        self::assertSame('/items', $router->pathForName('items'));
+        $route->name('renamed');
+        self::assertSame('/items', $router->pathForName('renamed'));
+        self::assertSame(1, $calls);
+    }
+
+    public function testUnionAndIntersectionTypesAreResolved(): void
+    {
+        $router = new Router();
+        $router->get('/union', fn (Request|string $request) => null);
+        $router->get('/intersection', fn (Request&\Phenix\Contracts\Arrayable $request) => null);
+
+        self::assertInstanceOf(RequestHandler::class, $router->toArray()[0][2]);
+        $this->expectException(InvalidArgumentException::class);
+        $router->get('/invalid', fn (string|int $request) => null);
+    }
+
+    public function testConcurrentLookupsShareTheGroup(): void
+    {
+        $router = new Router();
+        $calls = 0;
+        $router->group(function (Router $router) use (&$calls): void {
+            ++$calls;
+            delay(0);
+            $router->get('/zero', fn () => null)->name('0');
+        });
+
+        $first = async(fn () => $router->pathForName('0'));
+        $second = async(fn () => $router->pathForName('0'));
+
+        self::assertSame('/zero', $first->await());
+        self::assertSame('/zero', $second->await());
+        self::assertSame(1, $calls);
+    }
+}
