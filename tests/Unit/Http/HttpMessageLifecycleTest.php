@@ -22,6 +22,7 @@ use Phenix\Validation\Validator;
 use Tests\Feature\Requests\StoreUserRequest;
 use Tests\TestCase;
 use Tests\Unit\Http\Internal\CustomValidatorRequest;
+use Tests\Unit\Http\Internal\StopOnFailureRequest;
 
 use function Amp\delay;
 use function strlen;
@@ -70,6 +71,22 @@ class HttpMessageLifecycleTest extends TestCase
         $request->setQueryParameter('page', '3');
         $request->removeQuery();
         $this->assertSame($request->toArray(), $request->all());
+    }
+
+    public function testSubclassCanConfigureTheInheritedValidatorAndReadCurrentResults(): void
+    {
+        $request = new StopOnFailureRequest($this->request('application/json', '{"name":"too-long-name","email":"invalid"}'));
+
+        $this->assertFalse($request->isValid());
+        $this->assertSame(['name'], array_keys($request->errors()));
+        $this->assertSame(['name' => 'too-long-name'], $request->invalidInput());
+
+        $request->setBody('{"name":"Taylor","email":"taylor@example.org"}');
+        $this->assertSame([], $request->invalidInput());
+        $this->assertSame('Taylor', $request->validated()['name']);
+
+        $request->setBody('{}');
+        $this->assertCount(1, $request->errors());
     }
 
     public function testSharedValidatorKeepsResultsSeparateAcrossRequests(): void

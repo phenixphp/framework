@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Phenix\Http;
 
 use Amp\ByteStream\ReadableStream;
+use Amp\Http\Server\Request as ServerRequest;
 use Phenix\Validation\Validator;
 
 abstract class FormRequest extends Request
@@ -13,7 +14,14 @@ abstract class FormRequest extends Request
 
     private Validator|null $validatedBy = null;
 
-    protected Validator|null $validator = null;
+    protected Validator $validator;
+
+    public function __construct(ServerRequest $request)
+    {
+        parent::__construct($request);
+
+        $this->validator = new Validator();
+    }
 
     abstract protected function rules(): array;
 
@@ -38,7 +46,7 @@ abstract class FormRequest extends Request
 
     protected function createValidator(): Validator
     {
-        return $this->validator === null ? new Validator() : clone $this->validator;
+        return clone $this->validator;
     }
 
     public function isValid(): bool
