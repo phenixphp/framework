@@ -23,7 +23,7 @@ use function Amp\Http\Server\Middleware\stackMiddleware;
 
 class RouteDispatchTest extends TestCase
 {
-    public function testGeneratedPathDispatchesThroughTheMiddlewareStack(): void
+    public function test_generated_path_dispatches_through_the_middleware_stack(): void
     {
         $router = new Router();
         $events = [];

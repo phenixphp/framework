@@ -30,7 +30,7 @@ class UrlGeneratorTest extends TestCase
         Config::set('app.url', 'http://127.0.0.1:1337');
     }
 
-    public function testGeneratesAURLForANamedRoute(): void
+    public function test_generates_a_url_for_a_named_route(): void
     {
         $route = new Router();
         $route->get('/users', fn (): Response => response()->plain('Ok'))
@@ -43,7 +43,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('http://127.0.0.1:1337/users', $url);
     }
 
-    public function testKeepsThePublicURLIndependentFromTheBindAddress(): void
+    public function test_keeps_the_public_url_independent_from_the_bind_address(): void
     {
         Config::set('app.url', 'https://public.example.com');
         Config::set('app.host', '0.0.0.0');
@@ -56,7 +56,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('https://public.example.com/events', (new UrlGenerator($route))->route('events.index'));
     }
 
-    public function testPreservesAnExplicitPublicPortWithoutAddingTheBindPort(): void
+    public function test_preserves_an_explicit_public_port_without_adding_the_bind_port(): void
     {
         Config::set('app.url', 'https://public.example.com:8443/base///');
         Config::set('app.port', 9000);
@@ -64,7 +64,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('https://public.example.com:8443/base/events', (new UrlGenerator(new Router()))->to('/events'));
     }
 
-    public function testGeneratesAURLForANamedRouteUsingHelper(): void
+    public function test_generates_a_url_for_a_named_route_using_helper(): void
     {
         RouteFacade::get('/users', fn (): Response => response()->plain('Ok'))
             ->name('users.index');
@@ -74,7 +74,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('http://127.0.0.1:1337/users', $url);
     }
 
-    public function testGeneratesAURLWithParameterSubstitution(): void
+    public function test_generates_a_url_with_parameter_substitution(): void
     {
         $route = new Router();
         $route->get('/users/{user}', fn (): Response => response()->plain('Ok'))
@@ -87,7 +87,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('http://127.0.0.1:1337/users/42', $url);
     }
 
-    public function testGeneratesAURLWithMultipleParameterSubstitution(): void
+    public function test_generates_a_url_with_multiple_parameter_substitution(): void
     {
         $route = new Router();
         $route->get('/users/{user}/posts/{post}', fn (): Response => response()->plain('Ok'))
@@ -100,7 +100,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('http://127.0.0.1:1337/users/5/posts/10', $url);
     }
 
-    public function testAppendsExtraParametersAsQueryString(): void
+    public function test_appends_extra_parameters_as_query_string(): void
     {
         $route = new Router();
         $route->get('/users/{user}', fn (): Response => response()->plain('Ok'))
@@ -113,7 +113,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('http://127.0.0.1:1337/users/42?page=2', $url);
     }
 
-    public function testGeneratesARelativeURLWhenAbsoluteIsFalse(): void
+    public function test_generates_a_relative_url_when_absolute_is_false(): void
     {
         $route = new Router();
         $route->get('/users/{user}', fn (): Response => response()->plain('Ok'))
@@ -126,7 +126,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('/users/42', $url);
     }
 
-    public function testGeneratesARelativeURLWithQueryParameters(): void
+    public function test_generates_a_relative_url_with_query_parameters(): void
     {
         $route = new Router();
         $route->get('/users', fn (): Response => response()->plain('Ok'))
@@ -139,7 +139,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('/users?page=3', $url);
     }
 
-    public function testThrowsExceptionForUnknownRouteName(): void
+    public function test_throws_exception_for_unknown_route_name(): void
     {
         $route = new Router();
         $generator = new UrlGenerator($route);
@@ -149,7 +149,7 @@ class UrlGeneratorTest extends TestCase
         $generator->route('nonexistent');
     }
 
-    public function testGeneratesHTTPURL(): void
+    public function test_generates_http_url(): void
     {
         $route = new Router();
         $generator = new UrlGenerator($route);
@@ -160,7 +160,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('http://127.0.0.1:1337/dashboard?tab=settings', $url);
     }
 
-    public function testGeneratesHTTPURLUsingHelper(): void
+    public function test_generates_http_url_using_helper(): void
     {
         RouteFacade::get('/dashboard', fn (): Response => response()->plain('Ok'))
             ->name('dashboard');
@@ -171,7 +171,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('http://127.0.0.1:1337/dashboard?tab=settings', $url);
     }
 
-    public function testGeneratesASecureHTTPSURL(): void
+    public function test_generates_a_secure_https_url(): void
     {
         $route = new Router();
         $generator = new UrlGenerator($route);
@@ -182,7 +182,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('https://127.0.0.1:1337/dashboard?tab=settings', $url);
     }
 
-    public function testGeneratesASecureURLWithoutQueryParameters(): void
+    public function test_generates_a_secure_url_without_query_parameters(): void
     {
         $route = new Router();
         $generator = new UrlGenerator($route);
@@ -192,7 +192,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('https://127.0.0.1:1337/dashboard', $url);
     }
 
-    public function testGeneratesASignedURLWithSignatureQueryParameter(): void
+    public function test_generates_a_signed_url_with_signature_query_parameter(): void
     {
         $route = new Router();
         $route->get('/unsubscribe/{user}', fn (): Response => response()->plain('Ok'))
@@ -206,7 +206,7 @@ class UrlGeneratorTest extends TestCase
         self::assertStringStartsWith('http://127.0.0.1:1337/unsubscribe/1?signature=', $url);
     }
 
-    public function testGeneratesASignedURLWithExpiration(): void
+    public function test_generates_a_signed_url_with_expiration(): void
     {
         $route = new Router();
         $route->get('/unsubscribe/{user}', fn (): Response => response()->plain('Ok'))
@@ -220,7 +220,7 @@ class UrlGeneratorTest extends TestCase
         self::assertStringContainsString('signature=', $url);
     }
 
-    public function testGeneratesATemporarySignedURLWithBothExpiresAndSignature(): void
+    public function test_generates_a_temporary_signed_url_with_both_expires_and_signature(): void
     {
         $route = new Router();
         $route->get('/download/{file}', fn (): Response => response()->plain('Ok'))
@@ -234,7 +234,7 @@ class UrlGeneratorTest extends TestCase
         self::assertStringContainsString('signature=', $url);
     }
 
-    public function testGeneratesATemporarySignedURLWithDateIntervalExpiration(): void
+    public function test_generates_a_temporary_signed_url_with_date_interval_expiration(): void
     {
         $route = new Router();
         $route->get('/download/{file}', fn (): Response => response()->plain('Ok'))
@@ -255,7 +255,7 @@ class UrlGeneratorTest extends TestCase
         self::assertLessThanOrEqual(time() + 3600, $expires);
     }
 
-    public function testGeneratesATemporarySignedURLWithDateTimeInterfaceExpiration(): void
+    public function test_generates_a_temporary_signed_url_with_date_time_interface_expiration(): void
     {
         $route = new Router();
         $route->get('/download/{file}', fn (): Response => response()->plain('Ok'))
@@ -272,7 +272,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame($futureTime->getTimestamp(), $expires);
     }
 
-    public function testPreservesLiteralParameterTextWhenSigningARoute(): void
+    public function test_preserves_literal_parameter_text_when_signing_a_route(): void
     {
         $routes = new Router();
         $routes->get('/labels/{name}', fn (): Response => response()->plain('Ok'))->name('labels');
@@ -283,8 +283,8 @@ class UrlGeneratorTest extends TestCase
         self::assertTrue($generator->hasValidSignature($this->createRequest($url)));
     }
 
-    /** @dataProvider invalidPathSegments */
-    public function testRequiresASingleSegmentForANamedRouteParameter(string $name): void
+    /** @dataProvider invalid_path_segments */
+    public function test_requires_a_single_segment_for_a_named_route_parameter(string $name): void
     {
         $routes = new Router();
         $routes->get('/labels/{name}', fn (): Response => response()->plain('Ok'))->name('labels');
@@ -293,7 +293,7 @@ class UrlGeneratorTest extends TestCase
         (new UrlGenerator($routes))->route('labels', ['name' => $name]);
     }
 
-    public function testValidatesACorrectlySignedURL(): void
+    public function test_validates_a_correctly_signed_url(): void
     {
         $route = new Router();
         $route->get('/verify/{token}', fn (): Response => response()->plain('Ok'))
@@ -308,7 +308,7 @@ class UrlGeneratorTest extends TestCase
         self::assertTrue($generator->hasValidSignature($request));
     }
 
-    public function testRejectsATamperedSignedURL(): void
+    public function test_rejects_a_tampered_signed_url(): void
     {
         $route = new Router();
         $route->get('/verify/{token}', fn (): Response => response()->plain('Ok'))
@@ -326,7 +326,7 @@ class UrlGeneratorTest extends TestCase
         self::assertFalse($generator->hasValidSignature($request));
     }
 
-    public function testRejectsARequestWithMissingSignature(): void
+    public function test_rejects_a_request_with_missing_signature(): void
     {
         $route = new Router();
         $route->get('/verify/{token}', fn (): Response => response()->plain('Ok'))
@@ -341,7 +341,7 @@ class UrlGeneratorTest extends TestCase
         self::assertFalse($generator->hasValidSignature($request));
     }
 
-    public function testRejectsAnExpiredSignedURL(): void
+    public function test_rejects_an_expired_signed_url(): void
     {
         $route = new Router();
         $route->get('/verify/{token}', fn (): Response => response()->plain('Ok'))
@@ -357,7 +357,7 @@ class UrlGeneratorTest extends TestCase
         self::assertFalse($generator->hasValidSignature($request));
     }
 
-    public function testAcceptsASignedURLWithoutExpiration(): void
+    public function test_accepts_a_signed_url_without_expiration(): void
     {
         $route = new Router();
         $route->get('/verify/{token}', fn (): Response => response()->plain('Ok'))
@@ -372,7 +372,7 @@ class UrlGeneratorTest extends TestCase
         self::assertTrue($generator->signatureHasNotExpired($request));
     }
 
-    public function testValidatesSignatureIgnoringSpecifiedQueryParameters(): void
+    public function test_validates_signature_ignoring_specified_query_parameters(): void
     {
         $route = new Router();
         $route->get('/verify/{token}', fn (): Response => response()->plain('Ok'))
@@ -390,7 +390,7 @@ class UrlGeneratorTest extends TestCase
         self::assertTrue($generator->hasValidSignature($request, ignoreQuery: ['tracking']));
     }
 
-    public function testValidatesSignatureWithClosureBasedIgnoreQuery(): void
+    public function test_validates_signature_with_closure_based_ignore_query(): void
     {
         $route = new Router();
         $route->get('/verify/{token}', fn (): Response => response()->plain('Ok'))
@@ -409,7 +409,7 @@ class UrlGeneratorTest extends TestCase
         self::assertTrue($generator->hasValidSignature($request, ignoreQuery: $ignore));
     }
 
-    public function testResolvesRouteNamesWithinGroups(): void
+    public function test_resolves_route_names_within_groups(): void
     {
         $route = new Router();
 
@@ -427,7 +427,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('http://127.0.0.1:1337/admin/users/7', $url);
     }
 
-    public function testSupportsBackedEnumAsRouteName(): void
+    public function test_supports_backed_enum_as_route_name(): void
     {
         $route = new Router();
         $route->get('/settings', fn (): Response => response()->plain('Ok'))
@@ -442,7 +442,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('http://127.0.0.1:1337/settings', $url);
     }
 
-    public function testRelativeTemporaryUrlWithPatternPassesSignatureValidation(): void
+    public function test_relative_temporary_url_with_pattern_passes_signature_validation(): void
     {
         $router = new Router();
         $router->get('/items/{id:[0-9]{2}}', fn () => null)->name('items');
@@ -454,7 +454,7 @@ class UrlGeneratorTest extends TestCase
         self::assertTrue($urls->hasValidSignature($request, absolute: false));
     }
 
-    public function testResolvesAnIntegerBackedEnumAsARouteName(): void
+    public function test_resolves_an_integer_backed_enum_as_a_route_name(): void
     {
         $router = new Router();
         $router->get('/zero', fn () => null)->name('0');
@@ -462,7 +462,7 @@ class UrlGeneratorTest extends TestCase
         self::assertSame('/zero', (new UrlGenerator($router))->route(NumericRouteName::Zero, absolute: false));
     }
 
-    public static function invalidPathSegments(): array
+    public static function invalid_path_segments(): array
     {
         return [
             'slash' => ['a/b'],

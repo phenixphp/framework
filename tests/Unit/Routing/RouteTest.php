@@ -17,8 +17,8 @@ use function Amp\delay;
 
 class RouteTest extends TestCase
 {
-    /** @dataProvider httpMethods */
-    public function testRegistersSupportedHttpMethods(string $method, HttpMethod $httpMethod): void
+    /** @dataProvider http_methods */
+    public function test_registers_supported_http_methods(string $method, HttpMethod $httpMethod): void
     {
         $router = new Router();
 
@@ -34,7 +34,7 @@ class RouteTest extends TestCase
             ->hasMiddlewares([AcceptJsonResponses::class]);
     }
 
-    public function testAddsGetRoutesWithParamsSuccessfully(): void
+    public function test_adds_get_routes_with_params_successfully(): void
     {
         $router = new Router();
 
@@ -47,7 +47,7 @@ class RouteTest extends TestCase
             ->containsParameters(['user']);
     }
 
-    public function testAddsGetRoutesWithManyParamsSuccessfully(): void
+    public function test_adds_get_routes_with_many_params_successfully(): void
     {
         $router = new Router();
 
@@ -60,7 +60,7 @@ class RouteTest extends TestCase
             ->containsParameters(['user', 'post']);
     }
 
-    public function testCanCallAClassCallableMethod(): void
+    public function test_can_call_a_class_callable_method(): void
     {
         $this->app->register(WelcomeController::class);
 
@@ -75,7 +75,7 @@ class RouteTest extends TestCase
             ->containsParameters(['user', 'post']);
     }
 
-    public function testCanAddNestedRouteGroups(): void
+    public function test_can_add_nested_route_groups(): void
     {
         $router = new Router();
 
@@ -152,7 +152,7 @@ class RouteTest extends TestCase
         }
     }
 
-    public function testCanCreateRouteGroupFromGroupMethod(): void
+    public function test_can_create_route_group_from_group_method(): void
     {
         $router = new Router();
 
@@ -170,7 +170,7 @@ class RouteTest extends TestCase
             ->pathIs('/admin/users');
     }
 
-    public function testNestedGroupsInheritTheirPrefixAndName(): void
+    public function test_nested_groups_inherit_their_prefix_and_name(): void
     {
         $router = new Router();
         $router->prefix('/api/')->name('api')->group(function (Router $router): void {
@@ -187,7 +187,7 @@ class RouteTest extends TestCase
         self::assertSame('api.v1.index', $route[4]);
     }
 
-    public function testRootRoutesWithAndWithoutPrefix(): void
+    public function test_root_routes_with_and_without_prefix(): void
     {
         $router = new Router();
         $router->get('/', fn () => null);
@@ -198,7 +198,7 @@ class RouteTest extends TestCase
         self::assertSame(['/', '/api'], array_column($router->toArray(), 1));
     }
 
-    public function testLookupsReuseGroupsAndObserveBuilderChanges(): void
+    public function test_lookups_reuse_groups_and_observe_builder_changes(): void
     {
         $router = new Router();
         $calls = 0;
@@ -214,7 +214,7 @@ class RouteTest extends TestCase
         self::assertSame(1, $calls);
     }
 
-    public function testUnionAndIntersectionTypesAreResolved(): void
+    public function test_union_and_intersection_types_are_resolved(): void
     {
         $router = new Router();
         $router->get('/union', fn (Request|string $request) => null);
@@ -225,7 +225,7 @@ class RouteTest extends TestCase
         $router->get('/invalid', fn (string|int $request) => null);
     }
 
-    public function testConcurrentLookupsShareTheGroup(): void
+    public function test_concurrent_lookups_share_the_group(): void
     {
         $router = new Router();
         $calls = 0;
@@ -243,7 +243,7 @@ class RouteTest extends TestCase
         self::assertSame(1, $calls);
     }
 
-    public static function httpMethods(): array
+    public static function http_methods(): array
     {
         return [
             ['get', HttpMethod::GET],

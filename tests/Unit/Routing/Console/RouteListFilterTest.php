@@ -9,7 +9,7 @@ use Tests\TestCase;
 
 class RouteListFilterTest extends TestCase
 {
-    public function testNameFilterKeepsZeroAndExcludesAnonymousRoutes(): void
+    public function test_name_filter_keeps_zero_and_excludes_anonymous_routes(): void
     {
         Route::get('/unnamed', fn () => response()->plain('Unnamed'));
         Route::get('/zero', fn () => response()->plain('Zero'))->name('0');

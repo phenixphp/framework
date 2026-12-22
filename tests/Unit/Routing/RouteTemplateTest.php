@@ -11,7 +11,7 @@ use PHPUnit\Framework\TestCase;
 
 class RouteTemplateTest extends TestCase
 {
-    public function testPatternAndOptionalParametersAreSharedWithRouteMetadata(): void
+    public function test_pattern_and_optional_parameters_are_shared_with_route_metadata(): void
     {
         $path = '/items/{item-id:[0-9]{2}}[/{label}]';
         $router = new Router();
@@ -31,7 +31,7 @@ class RouteTemplateTest extends TestCase
         RouteTemplate::render($path, $parameters);
     }
 
-    public function testRequiredParameterMustBeProvided(): void
+    public function test_required_parameter_must_be_provided(): void
     {
         $parameters = [];
 
@@ -39,7 +39,7 @@ class RouteTemplateTest extends TestCase
         RouteTemplate::render('/items/{id}', $parameters);
     }
 
-    public function testOptionalParametersMustBeProvidedInOrder(): void
+    public function test_optional_parameters_must_be_provided_in_order(): void
     {
         $path = '/items[/{category}[/{page:[0-9]+}]]';
         $parameters = [];
