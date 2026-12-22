@@ -67,7 +67,7 @@ class RouteList extends Command
      * @param array<int, array> $routes
      * @return array<int, array>
      */
-    private function filterRoutes(array $routes, string|null $name, string|null $method, string|null $path): array
+    private function filterRoutes(array $routes, string $name, string $method, string $path): array
     {
         return array_values(array_filter($routes, function (array $route) use ($name, $method, $path): bool {
             /** @var HttpMethod $routeMethod */
@@ -75,15 +75,15 @@ class RouteList extends Command
 
             $match = true;
 
-            if ($method && strcasecmp($routeMethod->value, $method) !== 0) {
+            if ($method !== '' && strcasecmp($routeMethod->value, $method) !== 0) {
                 $match = false;
             }
 
-            if ($match && $name && $routeName && ! str_contains($routeName, $name)) {
+            if ($match && $name !== '' && ! str_contains($routeName, $name)) {
                 $match = false;
             }
 
-            if ($match && $path && ! str_contains($routePath, $path)) {
+            if ($match && $path !== '' && ! str_contains($routePath, $path)) {
                 $match = false;
             }
 
@@ -103,7 +103,7 @@ class RouteList extends Command
             return [
                 'method' => $method->value,
                 'path' => $path,
-                'name' => $name ?: null,
+                'name' => $name === '' ? null : $name,
                 'middlewares' => array_map(fn ($mw): string => is_object($mw) ? $mw::class : (string) $mw, $middlewares),
                 'params' => $params,
             ];
@@ -127,7 +127,7 @@ class RouteList extends Command
             $table->addRow([
                 sprintf('<info>%-6s</info>', $method->value),
                 $path,
-                $name ?: '',
+                $name,
                 implode(',', array_map(fn ($mw): string => is_object($mw) ? basename(str_replace('\\', '/', $mw::class)) : (string) $mw, $middlewares)),
                 empty($params) ? '' : implode(',', $params),
             ]);
