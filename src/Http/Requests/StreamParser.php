@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Phenix\Http\Requests;
 
-use Amp\ByteStream\BufferException;
+use Amp\ByteStream\ReadableIterableStream;
 use Amp\Http\HttpStatus;
 use Amp\Http\Server\FormParser\BufferedFile;
 use Amp\Http\Server\FormParser\StreamedField;
@@ -12,6 +12,10 @@ use Amp\Http\Server\FormParser\StreamingFormParser;
 use Amp\Http\Server\HttpErrorException;
 use Amp\Http\Server\Request;
 use Amp\Pipeline\ConcurrentIterator;
+use Generator;
+use Phenix\Http\Constants\ContentType;
+
+use function strlen;
 
 class StreamParser extends BodyParser
 {
@@ -46,20 +50,15 @@ class StreamParser extends BodyParser
     public function get(string $key, array|string|int|null $default = null): BufferedFile|array|string|int|null
     {
         if ($this->hasFile($key)) {
-            return $this->getFile($key, $default);
+            return $this->getFile($key);
         }
 
         return $this->data[$key] ?? $default;
-
     }
 
     public function integer(string $key): int|null
     {
         $value = $this->data[$key] ?? null;
-
-        if (! $value) {
-            return null;
-        }
 
         return is_numeric($value) ? (int) $value : null;
     }
@@ -69,9 +68,9 @@ class StreamParser extends BodyParser
         return isset($this->files[$key]);
     }
 
-    public function getFile(string $key, array|string|int|null $default = null): BufferedFile|null
+    public function getFile(string $key): BufferedFile|null
     {
-        return $this->files[$key] ?? $default;
+        return $this->files[$key] ?? null;
     }
 
     public function files(): array
@@ -81,34 +80,80 @@ class StreamParser extends BodyParser
 
     public function toArray(): array
     {
-        return [...$this->data, ...$this->files];
+        return array_replace($this->data, $this->files);
     }
 
     protected function parse(Request $request): self
     {
-        /** @var ConcurrentIterator $iterator */
-        $iterator = $this->parser->parseForm($request, $this->bodySizeLimit);
+        $body = $request->getBody();
 
-        while ($iterator->continue()) {
-            /** @var StreamedField $field */
-            $field = $iterator->getValue();
+        if ($this->bodySizeLimit !== null) {
+            $body->increaseSizeLimit($this->bodySizeLimit);
+        }
 
+        if (ContentType::fromValue($request->getHeader('content-type')) === ContentType::FORM_URLENCODED) {
             try {
+                $this->data = FormParser::fromRequest($request, [
+                    'body_size_limit' => $this->bodySizeLimit ?? PHP_INT_MAX,
+                    'field_count_limit' => $this->fieldCountLimit,
+                ])->toArray();
+            } finally {
+                $body->close();
+            }
+
+            return $this;
+        }
+
+        $parsingRequest = clone $request;
+        $limitedBody = new ReadableIterableStream($this->countBytes($request));
+        $parsingRequest->setBody($limitedBody);
+
+        /** @var ConcurrentIterator<StreamedField> $iterator */
+        $iterator = $this->parser->parseForm($parsingRequest);
+
+        try {
+            while ($iterator->continue()) {
+                $field = $iterator->getValue();
+                $value = $field->buffer();
+
                 if ($field->isFile()) {
                     $this->files[$field->getName()] = new BufferedFile(
                         $field->getFilename(),
-                        $field->buffer(limit: $this->bodySizeLimit ?? PHP_INT_MAX),
+                        $value,
                         $field->getMimeType(),
                         $field->getHeaderPairs()
                     );
                 } else {
-                    $this->data[$field->getName()] = $field->buffer(limit: $this->bodySizeLimit ?? PHP_INT_MAX);
+                    $this->data[$field->getName()] = $value;
                 }
-            } catch (BufferException $exception) {
-                throw new HttpErrorException(HttpStatus::PAYLOAD_TOO_LARGE, 'Request body is too large', $exception);
             }
+
+            // Multipart parsing can stop at the closing boundary before reaching EOF.
+            while ($limitedBody->read() !== null) {
+                // Discard the multipart epilogue so its bytes count toward the body size limit.
+            }
+        } finally {
+            $iterator->dispose();
+            $limitedBody->close();
+            $body->close();
         }
 
         return $this;
+    }
+
+    private function countBytes(Request $request): Generator
+    {
+        $body = $request->getBody();
+        $bytes = 0;
+
+        while (($chunk = $body->read()) !== null) {
+            $bytes += strlen($chunk);
+
+            if ($this->bodySizeLimit !== null && $bytes > $this->bodySizeLimit) {
+                throw new HttpErrorException(HttpStatus::PAYLOAD_TOO_LARGE, 'Request body is too large');
+            }
+
+            yield $chunk;
+        }
     }
 }

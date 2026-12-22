@@ -31,7 +31,7 @@ class ExceptionHandler implements ExceptionHandlerContract
 
         report($exception, [
             'method' => $request->getMethod(),
-            'uri' => (string) $request->getUri(),
+            'path' => $request->getUri()->getPath(),
             'client' => $request->getClient()->getRemoteAddress()->toString(),
         ]);
 

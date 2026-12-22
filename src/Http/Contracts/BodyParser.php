@@ -14,13 +14,13 @@ interface BodyParser extends Arrayable
 
     public function has(string $key): bool;
 
-    public function get(string $key, array|string|int|null $default = null): BufferedFile|array|string|int|null;
+    public function get(string $key, array|string|int|null $default = null): BufferedFile|array|string|int|float|bool|null;
 
     public function integer(string $key): int|null;
 
     public function hasFile(string $key): bool;
 
-    public function getFile(string $key, array|string|int|null $default = null): BufferedFile|string|null;
+    public function getFile(string $key): BufferedFile|null;
 
     public function files(): array;
 }

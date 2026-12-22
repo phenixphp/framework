@@ -10,6 +10,8 @@ use Amp\Http\Server\FormParser\BufferedFile;
 use Amp\Http\Server\HttpErrorException;
 use Amp\Http\Server\Request;
 
+use function array_key_exists;
+use function is_array;
 use function is_numeric;
 
 class JsonParser extends BodyParser
@@ -27,14 +29,14 @@ class JsonParser extends BodyParser
         return (new self($options['body_size_limit'] ?? 120 * 1024 * 1024))->parse($request);
     }
 
-    public function get(string $key, array|string|int|null $default = null): array|string|int|null
+    public function get(string $key, array|string|int|null $default = null): array|string|int|float|bool|null
     {
         return $this->body[$key] ?? $default;
     }
 
     public function has(string $key): bool
     {
-        return isset($this->body[$key]);
+        return array_key_exists($key, $this->body);
     }
 
     public function integer(string $key): int|null
@@ -53,7 +55,7 @@ class JsonParser extends BodyParser
         return false;
     }
 
-    public function getFile(string $key, array|string|int|null $default = null): BufferedFile|null
+    public function getFile(string $key): BufferedFile|null
     {
         return null;
     }

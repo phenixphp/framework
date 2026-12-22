@@ -10,19 +10,16 @@ use Amp\Http\Client\Form;
 use Amp\Http\Client\HttpClient as AmpHttpClient;
 use Amp\Http\Client\HttpClientBuilder;
 use Amp\Http\Client\Request;
-use Amp\Sync\LocalSemaphore;
-use Amp\Sync\Semaphore;
 use Closure;
 use Phenix\Contracts\Arrayable;
 use Phenix\Http\Client\Concerns\CaptureRequests;
 use Phenix\Http\Client\Concerns\HasAuthorization;
 use Phenix\Http\Client\Concerns\HasTls;
+use Phenix\Http\Client\Concerns\SendsPooledRequests;
 use Phenix\Http\Client\Interceptors\RetryRequests;
 use Phenix\Http\Constants\HttpMethod;
 use Psr\Http\Message\UriInterface;
 
-use function Amp\async;
-use function Amp\Future\await;
 use function is_array;
 
 class HttpClient
@@ -30,12 +27,13 @@ class HttpClient
     use CaptureRequests;
     use HasAuthorization;
     use HasTls;
+    use SendsPooledRequests;
 
     protected AmpHttpClient $client;
 
     protected HttpClientBuilder $builder;
 
-    protected Request $request;
+    private RetryRequests|null $retryPolicy = null;
 
     protected array $headers = [];
 
@@ -43,14 +41,19 @@ class HttpClient
     {
         $this->builder = new HttpClientBuilder();
         $this->client = $this->builder->build();
-        $this->headers = [];
     }
 
     public function withHeaders(array $headers): self
     {
-        $this->headers = [...$this->headers, ...$headers];
+        $pending = $this->pending();
+        $pending->headers = [...$this->headers, ...array_change_key_case($headers)];
 
-        return $this;
+        return $pending;
+    }
+
+    public function pending(): self
+    {
+        return clone $this;
     }
 
     public function withClient(AmpHttpClient $client): self
@@ -62,18 +65,8 @@ class HttpClient
 
     public function retry(int $times, Closure|int $sleepMilliseconds = 0, callable|null $when = null): self
     {
-        if ($times <= 0) {
-            $this->builder = $this->builder->retry(2);
-            $this->client = $this->builder->build();
-
-            return $this;
-        }
-
-        $this->builder = $this->builder
-            ->retry(0)
-            ->intercept(new RetryRequests($times, $sleepMilliseconds, $when));
-
-        $this->client = $this->builder->build();
+        $this->retryPolicy = $times > 0 ? new RetryRequests($times, $sleepMilliseconds, $when) : null;
+        $this->rebuildClient();
 
         return $this;
     }
@@ -81,9 +74,18 @@ class HttpClient
     public function listen(EventListener $eventListener): self
     {
         $this->builder = $this->builder->listen($eventListener);
-        $this->client = $this->builder->build();
+        $this->rebuildClient();
 
         return $this;
+    }
+
+    protected function rebuildClient(): void
+    {
+        $builder = $this->retryPolicy === null
+            ? $this->builder
+            : $this->builder->retry(0)->intercept($this->retryPolicy);
+
+        $this->client = $builder->build();
     }
 
     public function log(string $path): self
@@ -146,24 +148,6 @@ class HttpClient
         }
 
         return $response;
-    }
-
-    /**
-     * @param Closure(Pool): array<array-key, Closure(HttpClient): Response> $closure
-     * @param int|null $concurrency
-     * @return array<array-key, Response>
-     */
-    public function pool(Closure $closure, int|null $concurrency = 0): array
-    {
-        $requests = $closure(new Pool());
-        $semaphore = $concurrency !== null && $concurrency > 0 ? new LocalSemaphore($concurrency) : null;
-        $futures = [];
-
-        foreach ($requests as $key => $request) {
-            $futures[$key] = async(fn (): Response => $this->executePoolRequest($request, $semaphore));
-        }
-
-        return await($futures);
     }
 
     protected function call(
@@ -244,23 +228,5 @@ class HttpClient
         $encoded = json_encode($data);
 
         return $encoded !== false ? $encoded : '';
-    }
-
-    /**
-     * @param Closure(HttpClient): Response $request
-     */
-    protected function executePoolRequest(Closure $request, Semaphore|null $semaphore): Response
-    {
-        if ($semaphore === null) {
-            return $request($this);
-        }
-
-        $lock = $semaphore->acquire();
-
-        try {
-            return $request($this);
-        } finally {
-            $lock->release();
-        }
     }
 }

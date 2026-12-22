@@ -6,7 +6,6 @@ namespace Phenix\Http;
 
 use Amp\ByteStream\ReadableStream;
 use Amp\Http\Server\Driver\Client;
-use Amp\Http\Server\FormParser\BufferedFile;
 use Amp\Http\Server\Request as ServerRequest;
 use Amp\Http\Server\RequestBody;
 use Amp\Http\Server\Router;
@@ -21,6 +20,7 @@ use Phenix\Http\Requests\Concerns\HasHeaders;
 use Phenix\Http\Requests\Concerns\HasQueryParameters;
 use Phenix\Http\Requests\Concerns\HasTrailers;
 use Phenix\Http\Requests\Concerns\HasUser;
+use Phenix\Http\Requests\Concerns\InteractsWithInput;
 use Phenix\Http\Requests\FormParser;
 use Phenix\Http\Requests\JsonParser;
 use Phenix\Http\Requests\RouteAttributes;
@@ -34,12 +34,11 @@ class Request implements Arrayable
     use HasCookies;
     use HasTrailers;
     use HasQueryParameters;
+    use InteractsWithInput;
 
     protected const DEFAULT_BODY_SIZE_LIMIT = 120 * 1024 * 1024;
 
     protected BodyParser|null $body;
-
-    protected readonly Query $query;
 
     protected readonly RouteAttributes|null $routeAttributes;
 
@@ -61,7 +60,6 @@ class Request implements Arrayable
             $this->session = new Session($request->getAttribute(ServerSession::class));
         }
 
-        $this->query = Query::fromUri($request->getUri());
         $this->routeAttributes = new RouteAttributes($routeAttributes);
         $this->body = null;
     }
@@ -84,6 +82,7 @@ class Request implements Arrayable
     public function setBody(ReadableStream|string $body): void
     {
         $this->request->setBody($body);
+        $this->body = null;
     }
 
     public function getMethod(): string
@@ -103,36 +102,27 @@ class Request implements Arrayable
 
     public function route(string|null $key = null, string|int|null $default = null): RouteAttributes|string|int|null
     {
-        if ($key) {
+        if ($key !== null) {
             return $this->routeAttributes->get($key, $default);
         }
 
         return $this->routeAttributes;
     }
 
-    public function query(string|null $key = null, array|string|int|null $default = null): Query|array|string|null
+    public function query(string|null $key = null, array|string|int|null $default = null): Query|array|string|int|null
     {
-        if ($key) {
-            return $this->query->parameter($key) ?? $default;
+        $query = $this->currentQuery();
+
+        if ($key !== null) {
+            return $query->parameter($key) ?? $default;
         }
 
-        return $this->query;
-    }
-
-    public function body(string|null $key = null, array|string|int|null $default = null): BodyParser|BufferedFile|array|string|int|null
-    {
-        $body = $this->bodyParser();
-
-        if ($key) {
-            return $body->hasFile($key) ? $body->getFile($key) : $body->get($key, $default);
-        }
-
-        return $body;
+        return $query;
     }
 
     public function session(string|null $key = null, array|string|int|null $default = null): Session|array|string|int|null
     {
-        if ($key) {
+        if ($key !== null) {
             return $this->session?->get($key, $default);
         }
 
@@ -144,9 +134,9 @@ class Request implements Arrayable
         return $this->ip ??= Ip::make($this->request);
     }
 
-    public function toArray(): array
+    protected function currentQuery(): Query
     {
-        return $this->bodyParser()->toArray();
+        return Query::fromUri($this->request->getUri());
     }
 
     protected function mode(): RequestMode

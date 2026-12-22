@@ -13,15 +13,13 @@ trait HasAuthorization
         #[SensitiveParameter]
         string $password
     ): self {
-        $this->headers['Authorization'] = 'Basic ' . base64_encode("{$username}:{$password}");
+        $credentials = base64_encode("{$username}:{$password}");
 
-        return $this;
+        return $this->withHeaders(['Authorization' => "Basic {$credentials}"]);
     }
 
     public function withToken(#[SensitiveParameter] string $token, string $type = 'Bearer'): self
     {
-        $this->headers['Authorization'] = "{$type} {$token}";
-
-        return $this;
+        return $this->withHeaders(['Authorization' => "{$type} {$token}"]);
     }
 }

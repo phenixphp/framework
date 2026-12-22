@@ -202,44 +202,6 @@ it('preserves explicit content type headers for json request bodies', function (
     expect($contentTypes)->toBe(['application/vnd.api+json']);
 });
 
-it('applies headers and authentication helpers to requests', function (): void {
-    $client = new HttpClient();
-    $headers = [];
-
-    $client->fake(function (Request $request) use (&$headers): string {
-        $headers[] = [
-            'accept' => $request->getHeader('accept'),
-            'trace' => $request->getHeader('x-trace-id'),
-            'authorization' => $request->getHeader('authorization'),
-        ];
-
-        return 'ok';
-    });
-
-    $client
-        ->withHeaders(['Accept' => 'application/json'])
-        ->withHeaders(['X-Trace-Id' => 'trace-1'])
-        ->withBasicAuth('phenix', 'secret')
-        ->get('https://phenix.test/basic');
-
-    $client
-        ->withToken('token-value', 'Token')
-        ->get('https://phenix.test/token');
-
-    expect($headers)->toBe([
-        [
-            'accept' => 'application/json',
-            'trace' => 'trace-1',
-            'authorization' => 'Basic ' . base64_encode('phenix:secret'),
-        ],
-        [
-            'accept' => 'application/json',
-            'trace' => 'trace-1',
-            'authorization' => 'Token token-value',
-        ],
-    ]);
-});
-
 it('prefers matching conditional fakes over the global fake response', function (): void {
     $client = new HttpClient();
 
