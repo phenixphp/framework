@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Phenix\Routing;
 
+use FastRoute\DataGenerator\GroupCountBased as RouteDataGenerator;
+use FastRoute\Dispatcher;
+use FastRoute\Dispatcher\GroupCountBased as RouteDispatcher;
 use FastRoute\RouteParser\Std;
 use InvalidArgumentException;
 use Stringable;
@@ -16,15 +19,75 @@ use function is_string;
 /** @internal */
 class RouteTemplate
 {
+    /** @var list<list<string|array{string, string}>> */
+    private array $variants;
+
+    /** @var list<string> */
+    public readonly array $params;
+
+    /** @var array<string, string> */
+    public readonly array $constraints;
+
+    private RouteDispatcher|null $dispatcher = null;
+
+    public function __construct(string $path)
+    {
+        $this->variants = self::variants($path);
+        $params = [];
+        $constraints = [];
+
+        foreach ($this->variants[array_key_last($this->variants)] as $part) {
+            if (is_string($part)) {
+                if (str_contains($part, '{') || str_contains($part, '}')) {
+                    throw new InvalidArgumentException("Malformed placeholder in route [{$path}].");
+                }
+
+                continue;
+            }
+
+            [$name, $pattern] = $part;
+            $params[] = $name;
+
+            if ($pattern === '') {
+                throw new InvalidArgumentException("Empty pattern for route parameter [{$name}].");
+            }
+
+            if ($pattern !== Std::DEFAULT_DISPATCH_REGEX) {
+                $constraints[$name] = $pattern;
+            }
+        }
+
+        $this->params = $params;
+        $this->constraints = $constraints;
+    }
+
+    /** Register every optional variant in the same order used for URL validation. */
+    public function register(RouteDataGenerator $generator, string $method): void
+    {
+        foreach ($this->variants as $variant) {
+            $generator->addRoute($method, $variant, true);
+        }
+    }
+
+    public function validate(): void
+    {
+        $this->dispatcher ??= $this->compile();
+    }
+
     /** @return list<string> */
     public static function parameters(string $path): array
     {
-        return array_values(self::variantParameters(self::variants($path)));
+        return (new self($path))->params;
     }
 
     public static function render(string $path, array &$parameters): string
     {
-        $variants = self::variants($path);
+        return (new self($path))->renderPath($parameters);
+    }
+
+    public function renderPath(array &$parameters): string
+    {
+        $variants = $this->variants;
         $selected = '';
         $used = [];
 
@@ -43,7 +106,7 @@ class RouteTemplate
             }
         }
 
-        $unused = array_diff_key(array_intersect_key(self::variantParameters($variants), $parameters), $used);
+        $unused = array_diff_key(array_intersect_key(array_flip($this->params), $parameters), $used);
 
         if ($unused !== []) {
             $name = array_key_first($unused);
@@ -51,31 +114,39 @@ class RouteTemplate
             throw new InvalidArgumentException("Route parameter [{$name}] requires the preceding optional parameters.");
         }
 
+        if ($used !== []) {
+            $this->dispatcher ??= $this->compile();
+            $match = $this->dispatcher->dispatch('GET', rawurldecode($selected));
+
+            if ($match[0] !== Dispatcher::FOUND || $match[2] !== $used) {
+                throw new InvalidArgumentException('Route parameters do not match their patterns or resolve ambiguously.');
+            }
+        }
+
         $parameters = array_diff_key($parameters, $used);
 
         return $selected;
     }
 
-    /**
-     * @param list<list<string|array{string, string}>> $variants
-     * @return array<string, string>
-     */
-    private static function variantParameters(array $variants): array
+    private function compile(): RouteDispatcher
     {
-        $names = [];
+        $generator = new RouteDataGenerator();
 
-        foreach ($variants[array_key_last($variants)] as $part) {
-            if (! is_string($part)) {
-                $names[$part[0]] = $part[0];
+        $this->register($generator, 'GET');
+        $data = $generator->getData();
+
+        foreach ($data[1]['GET'] ?? [] as $chunk) {
+            if (@preg_match($chunk['regex'], '') === false) {
+                throw new InvalidArgumentException('Invalid route pattern.');
             }
         }
 
-        return $names;
+        return new RouteDispatcher($data);
     }
 
     /**
      * @param list<string|array{string, string}> $variant
-     * @return array{string, array<string, true>}|null
+     * @return array{string, array<string, string>}|null
      */
     private static function renderVariant(array $variant, array $parameters, bool $required): array|null
     {
@@ -89,7 +160,7 @@ class RouteTemplate
                 continue;
             }
 
-            [$name, $pattern] = $part;
+            [$name] = $part;
 
             if (! array_key_exists($name, $parameters)) {
                 if ($required) {
@@ -99,14 +170,15 @@ class RouteTemplate
                 return null;
             }
 
-            $rendered .= self::encode($name, $pattern, $parameters[$name]);
-            $consumed[$name] = true;
+            $value = self::segment($name, $parameters[$name]);
+            $rendered .= rawurlencode($value);
+            $consumed[$name] = $value;
         }
 
         return [$rendered, $consumed];
     }
 
-    private static function encode(string $name, string $pattern, mixed $value): string
+    private static function segment(string $name, mixed $value): string
     {
         if (! is_scalar($value) && ! $value instanceof Stringable) {
             throw new InvalidArgumentException("Route parameter [{$name}] must be a scalar or stringable value.");
@@ -118,11 +190,7 @@ class RouteTemplate
             throw new InvalidArgumentException("Route parameter [{$name}] must be a single path segment.");
         }
 
-        if (preg_match("~\\A(?:{$pattern})\\z~", $value) !== 1) {
-            throw new InvalidArgumentException("Route parameter [{$name}] does not match its pattern.");
-        }
-
-        return rawurlencode($value);
+        return $value;
     }
 
     /** @return list<list<string|array{string, string}>> */
