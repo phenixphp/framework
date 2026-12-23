@@ -52,20 +52,9 @@ class RouteCompiler
                 $template->validate();
                 $template->register($generator, $method);
 
-                // Amp also installs a redirect for the trailing slash.
-                if ($path !== '/?' && str_ends_with($path, '/?')) {
-                    foreach ((new Std())->parse(substr($path, 0, -1)) as $variant) {
-                        $generator->addRoute($method, $variant, true);
-                    }
-                }
+                $this->registerTrailingSlashRedirect($generator, $method, $path);
 
-                $middlewares = $definition->middlewares();
-
-                foreach ($middlewares as $middleware) {
-                    if (! $middleware instanceof Middleware && (! is_string($middleware) || ! is_a($middleware, Middleware::class, true))) {
-                        throw new InvalidArgumentException('Route middleware must implement Middleware.');
-                    }
-                }
+                $middlewares = $this->validatedMiddlewares($definition);
 
                 $route = new CompiledRoute(
                     $definition->method,
@@ -90,27 +79,37 @@ class RouteCompiler
         return new CompiledRouteCollection($routes, $named, $templates);
     }
 
-    private function requestClass(Closure|array $handler): string
+    private function registerTrailingSlashRedirect(RouteDataGenerator $generator, string $method, string $path): void
     {
-        if ($handler instanceof Closure) {
-            $reflector = new ReflectionFunction($handler);
-        } else {
-            if (! array_is_list($handler) || count($handler) !== 2 || ! is_string($handler[0]) || ! is_string($handler[1])) {
-                throw new InvalidArgumentException('Expected a [controller class, method] handler.');
-            }
+        // Amp also installs a redirect for the trailing slash.
+        if ($path === '/?' || ! str_ends_with($path, '/?')) {
+            return;
+        }
 
-            [$controller, $method] = $handler;
+        foreach ((new Std())->parse(substr($path, 0, -1)) as $variant) {
+            $generator->addRoute($method, $variant, true);
+        }
+    }
 
-            if ((! class_exists($controller) && ! interface_exists($controller)) || ! method_exists($controller, $method)) {
-                throw new InvalidArgumentException("Unknown action [{$controller}@{$method}].");
-            }
+    /** @return list<Middleware|class-string<Middleware>> */
+    private function validatedMiddlewares(RouteDefinition $definition): array
+    {
+        $middlewares = $definition->middlewares();
 
-            $reflector = new ReflectionMethod($controller, $method);
-
-            if (! $reflector->isPublic() || $reflector->isConstructor()) {
-                throw new InvalidArgumentException("Invalid action [{$controller}@{$method}].");
+        foreach ($middlewares as $middleware) {
+            if (! $middleware instanceof Middleware && (! is_string($middleware) || ! is_a($middleware, Middleware::class, true))) {
+                throw new InvalidArgumentException('Route middleware must implement Middleware.');
             }
         }
+
+        return $middlewares;
+    }
+
+    private function requestClass(Closure|array $handler): string
+    {
+        $reflector = $handler instanceof Closure
+            ? new ReflectionFunction($handler)
+            : $this->reflectAction($handler);
 
         if ($reflector->getNumberOfRequiredParameters() > 1) {
             throw new InvalidArgumentException('Route handlers accept a single request.');
@@ -139,6 +138,27 @@ class RouteCompiler
         throw new InvalidArgumentException("Route handler request parameter [{$type}] is incompatible or ambiguous.");
     }
 
+    private function reflectAction(array $handler): ReflectionMethod
+    {
+        if (! array_is_list($handler) || count($handler) !== 2 || ! is_string($handler[0]) || ! is_string($handler[1])) {
+            throw new InvalidArgumentException('Expected a [controller class, method] handler.');
+        }
+
+        [$controller, $method] = $handler;
+
+        if ((! class_exists($controller) && ! interface_exists($controller)) || ! method_exists($controller, $method)) {
+            throw new InvalidArgumentException("Unknown action [{$controller}@{$method}].");
+        }
+
+        $reflector = new ReflectionMethod($controller, $method);
+
+        if (! $reflector->isPublic() || $reflector->isConstructor()) {
+            throw new InvalidArgumentException("Invalid action [{$controller}@{$method}].");
+        }
+
+        return $reflector;
+    }
+
     /** @return list<class-string<FormRequest>> */
     private function formRequestTypes(ReflectionType $type, ReflectionFunctionAbstract $handler): array
     {
@@ -161,24 +181,16 @@ class RouteCompiler
     /** @param class-string<Request> $request */
     private function acceptsRequest(ReflectionType $type, string $request, ReflectionFunctionAbstract $handler): bool
     {
-        if ($type instanceof ReflectionUnionType) {
+        if ($type instanceof ReflectionUnionType || $type instanceof ReflectionIntersectionType) {
+            $requiresAll = $type instanceof ReflectionIntersectionType;
+
             foreach ($type->getTypes() as $member) {
-                if ($this->acceptsRequest($member, $request, $handler)) {
-                    return true;
+                if ($this->acceptsRequest($member, $request, $handler) !== $requiresAll) {
+                    return ! $requiresAll;
                 }
             }
 
-            return false;
-        }
-
-        if ($type instanceof ReflectionIntersectionType) {
-            foreach ($type->getTypes() as $member) {
-                if (! $this->acceptsRequest($member, $request, $handler)) {
-                    return false;
-                }
-            }
-
-            return true;
+            return $requiresAll;
         }
 
         return $type instanceof ReflectionNamedType
