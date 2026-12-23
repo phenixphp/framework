@@ -220,7 +220,7 @@ class RouteTest extends TestCase
         $router->pathForName('items');
     }
 
-    public function test_empty_local_name_keeps_the_group_name(): void
+    public function testEmptyLocalNameKeepsTheGroupName(): void
     {
         $router = new Router();
         $router->name('admin')->group(function (Router $group): void {
@@ -234,7 +234,7 @@ class RouteTest extends TestCase
         $this->assertSame('/zero', $router->pathForName('admin.0'));
     }
 
-    public function test_dispatch_routes_preserve_changes_after_an_early_lookup(): void
+    public function testDispatchRoutesPreserveChangesAfterAnEarlyLookup(): void
     {
         $router = new Router();
         $calls = 0;
@@ -258,7 +258,7 @@ class RouteTest extends TestCase
     {
         $router = App::make(Router::class);
         $pending = Route::prefix('unused');
-    
+
         Route::get('/first', fn () => null);
 
         $pending->group(function (Router $group) use ($router): void {

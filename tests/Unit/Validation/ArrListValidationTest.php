@@ -13,7 +13,7 @@ use Tests\TestCase;
 
 class ArrListValidationTest extends TestCase
 {
-    public function test_each_scalar_rule_reports_the_original_index(): void
+    public function testEachScalarRuleReportsTheOriginalIndex(): void
     {
         $validator = new Validator(['days' => ['Mon', 42, 'M', 'Long', 'A12', 'Tue']], [
             'days' => ArrList::required()->define(Str::required()->min(3)->max(3)->matchAlpha()),
@@ -27,7 +27,7 @@ class ArrListValidationTest extends TestCase
         $validator->validated();
     }
 
-    public function test_nested_lists_stop_at_first_failure_and_reset_on_reuse(): void
+    public function testNestedListsStopAtFirstFailureAndResetOnReuse(): void
     {
         $validator = new Validator(['customer' => ['links' => ['abc', 42, 43]]], [
             'customer' => Arr::required()->define([
@@ -43,7 +43,7 @@ class ArrListValidationTest extends TestCase
         self::assertSame([], $validator->failing());
     }
 
-    public function test_skipped_lists_do_not_run_item_rules(): void
+    public function testSkippedListsDoNotRunItemRules(): void
     {
         $validator = new Validator(['nullable' => null], [
             'missing' => ArrList::optional()->define(Str::required()),
@@ -54,7 +54,7 @@ class ArrListValidationTest extends TestCase
         self::assertSame([], $validator->failing());
     }
 
-    public function test_invalid_list_structure_only_reports_the_parent(): void
+    public function testInvalidListStructureOnlyReportsTheParent(): void
     {
         $validator = new Validator([], [
             'days' => ArrList::required()->min(2)->define(Str::required()),

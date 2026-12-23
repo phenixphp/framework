@@ -17,7 +17,7 @@ class BindAddressTest extends TestCase
     /**
      * @dataProvider publicUrls
      */
-    public function test_serves_http_over_ipv6_with_the_configured_public_url(string $publicUrl, string $cookieDomain): void
+    public function testServesHttpOverIpv6WithTheConfiguredPublicUrl(string $publicUrl, string $cookieDomain): void
     {
         Config::set('app.key', Crypto::generateEncodedKey());
         Config::set('app.host', '[::1]');

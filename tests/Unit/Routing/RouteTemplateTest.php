@@ -31,7 +31,7 @@ class RouteTemplateTest extends TestCase
         RouteTemplate::render($path, $parameters);
     }
 
-    public function test_patterns_are_checked_in_the_selected_route_context(): void
+    public function testPatternsAreCheckedInTheSelectedRouteContext(): void
     {
         $parameters = ['id' => 42, 'q' => 'search'];
         $this->assertSame('/items/42.json', RouteTemplate::render('/items/{id:[0-9]+(?=\.json)}.json', $parameters));
@@ -45,7 +45,7 @@ class RouteTemplateTest extends TestCase
     }
 
     /** @dataProvider nonMatchingRoutes */
-    public function test_rejects_generated_paths_that_do_not_round_trip(string $path, array $parameters): void
+    public function testRejectsGeneratedPathsThatDoNotRoundTrip(string $path, array $parameters): void
     {
         $this->expectException(InvalidArgumentException::class);
         RouteTemplate::render($path, $parameters);
@@ -58,7 +58,7 @@ class RouteTemplateTest extends TestCase
         yield ['/pair/{x}-{y}', ['x' => 'a', 'y' => 'b-c']];
     }
 
-    public function test_compiled_template_is_shared_after_finalization(): void
+    public function testCompiledTemplateIsSharedAfterFinalization(): void
     {
         $router = new Router();
         $path = '/files/{name:[^.]+}[.{ext}]';
