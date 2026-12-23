@@ -6,19 +6,20 @@ namespace Tests\Unit\Routing;
 
 use Amp\Http\Server\RequestHandler;
 use InvalidArgumentException;
+use LogicException;
+use Phenix\App;
+use Phenix\Facades\Route;
 use Phenix\Http\Constants\HttpMethod;
 use Phenix\Http\Request;
+use Phenix\Routing\Exceptions\RouteNotFoundException;
 use Phenix\Routing\Router;
 use Tests\TestCase;
 use Tests\Util\AssertRoute;
 
-use function Amp\async;
-use function Amp\delay;
-
 class RouteTest extends TestCase
 {
-    /** @dataProvider http_methods */
-    public function test_registers_supported_http_methods(string $method, HttpMethod $httpMethod): void
+    /** @dataProvider httpMethods */
+    public function testRegistersSupportedHttpMethods(string $method, HttpMethod $httpMethod): void
     {
         $router = new Router();
 
@@ -34,7 +35,7 @@ class RouteTest extends TestCase
             ->hasMiddlewares([AcceptJsonResponses::class]);
     }
 
-    public function test_adds_get_routes_with_params_successfully(): void
+    public function testAddsGetRoutesWithParamsSuccessfully(): void
     {
         $router = new Router();
 
@@ -47,7 +48,7 @@ class RouteTest extends TestCase
             ->containsParameters(['user']);
     }
 
-    public function test_adds_get_routes_with_many_params_successfully(): void
+    public function testAddsGetRoutesWithManyParamsSuccessfully(): void
     {
         $router = new Router();
 
@@ -60,7 +61,7 @@ class RouteTest extends TestCase
             ->containsParameters(['user', 'post']);
     }
 
-    public function test_can_call_a_class_callable_method(): void
+    public function testCanCallAClassCallableMethod(): void
     {
         $this->app->register(WelcomeController::class);
 
@@ -75,7 +76,7 @@ class RouteTest extends TestCase
             ->containsParameters(['user', 'post']);
     }
 
-    public function test_can_add_nested_route_groups(): void
+    public function testCanAddNestedRouteGroups(): void
     {
         $router = new Router();
 
@@ -152,7 +153,7 @@ class RouteTest extends TestCase
         }
     }
 
-    public function test_can_create_route_group_from_group_method(): void
+    public function testCanCreateRouteGroupFromGroupMethod(): void
     {
         $router = new Router();
 
@@ -170,80 +171,256 @@ class RouteTest extends TestCase
             ->pathIs('/admin/users');
     }
 
-    public function test_nested_groups_inherit_their_prefix_and_name(): void
+    public function testNestedGroupsInheritTheirPrefixAndName(): void
     {
         $router = new Router();
         $router->prefix('/api/')->name('api')->group(function (Router $router): void {
             $router->name('v1')->group(function (Router $router): void {
                 $router->group(function (Router $router): void {
-                    $router->get('/items/', fn () => null)->name('index');
+                    $router->get('/items/', fn (): null => null)->name('index');
                 });
             });
         });
 
         $route = $router->toArray()[0];
 
-        self::assertSame('/api/items', $route[1]);
-        self::assertSame('api.v1.index', $route[4]);
+        $this->assertSame('/api/items', $route[1]);
+        $this->assertSame('api.v1.index', $route[4]);
     }
 
-    public function test_root_routes_with_and_without_prefix(): void
+    public function testRootRoutesWithAndWithoutPrefix(): void
     {
         $router = new Router();
-        $router->get('/', fn () => null);
+        $router->get('/', fn (): null => null);
         $router->prefix('//api//')->group(function (Router $router): void {
-            $router->get('/', fn () => null);
+            $router->get('/', fn (): null => null);
         });
 
-        self::assertSame(['/', '/api'], array_column($router->toArray(), 1));
+        $this->assertSame(['/', '/api'], array_column($router->toArray(), 1));
     }
 
-    public function test_lookups_reuse_groups_and_observe_builder_changes(): void
+    public function testLookupsReuseGroupsAndObserveBuilderChanges(): void
     {
         $router = new Router();
         $calls = 0;
         $route = null;
         $router->group(function (Router $router) use (&$calls, &$route): void {
             ++$calls;
-            $route = $router->get('/items', fn () => null)->name('items');
+            $route = $router->get('/items', fn (): null => null)->name('items');
         });
 
-        self::assertSame('/items', $router->pathForName('items'));
+        $this->assertSame(1, $calls);
+        $this->assertSame('/items', $router->pathForName('items'));
+        $snapshot = $router->snapshot();
         $route->name('renamed');
-        self::assertSame('/items', $router->pathForName('renamed'));
-        self::assertSame(1, $calls);
+        $this->assertSame('items', $snapshot->routes[0]->name);
+        $this->assertSame('/items', $router->pathForName('renamed'));
+        $this->assertSame(1, $calls);
+        $this->expectException(RouteNotFoundException::class);
+        $router->pathForName('items');
     }
 
-    public function test_union_and_intersection_types_are_resolved(): void
+    public function testEmptyLocalNameKeepsTheGroupName(): void
     {
         $router = new Router();
-        $router->get('/union', fn (Request|string $request) => null);
-        $router->get('/intersection', fn (Request&\Phenix\Contracts\Arrayable $request) => null);
+        $router->name('admin')->group(function (Router $group): void {
+            $group->get('/dashboard', fn (): null => null)->name('');
+            $group->get('/settings', fn (): null => null);
+            $group->get('/zero', fn (): null => null)->name('0');
+        });
 
-        self::assertInstanceOf(RequestHandler::class, $router->toArray()[0][2]);
-        $this->expectException(InvalidArgumentException::class);
-        $router->get('/invalid', fn (string|int $request) => null);
+        $this->assertSame(['admin', '', 'admin.0'], array_column($router->toArray(), 4));
+        $this->assertSame('/dashboard', $router->pathForName('admin'));
+        $this->assertSame('/zero', $router->pathForName('admin.0'));
     }
 
-    public function test_concurrent_lookups_share_the_group(): void
+    public function testDispatchRoutesPreserveChangesAfterAnEarlyLookup(): void
     {
         $router = new Router();
         $calls = 0;
-        $router->group(function (Router $router) use (&$calls): void {
+        $child = null;
+        $router->group(function (Router $group) use (&$calls, &$child): void {
             ++$calls;
-            delay(0);
-            $router->get('/zero', fn () => null)->name('0');
+            $child = $group->get('/items', fn (): null => null)->name('early');
         });
 
-        $first = async(fn () => $router->pathForName('0'));
-        $second = async(fn () => $router->pathForName('0'));
+        $this->assertSame('/items', $router->pathForName('early'));
+        $child->name('ready')->middleware(AcceptJsonResponses::class);
 
-        self::assertSame('/zero', $first->await());
-        self::assertSame('/zero', $second->await());
-        self::assertSame(1, $calls);
+        $routes = $router->toArray();
+        $this->assertSame('ready', $routes[0][4]);
+        $this->assertInstanceOf(AcceptJsonResponses::class, $routes[0][3][0]);
+        $this->assertSame('/items', $router->pathForName('ready'));
+        $this->assertSame(1, $calls);
     }
 
-    public static function http_methods(): array
+    public function testFacadeAndRouterShareNestedGroupsAndLateAttributes(): void
+    {
+        $router = App::make(Router::class);
+        $pending = Route::prefix('unused');
+
+        Route::get('/first', fn () => null);
+
+        $pending->group(function (Router $group) use ($router): void {
+            $this->assertSame($router, $group);
+            $group->prefix('/v1')->group(function (Router $inner): void {
+                Route::get('/one', fn () => null)->name('one');
+                $inner->get('/two', fn () => null)->name('two');
+            })->name('v1');
+        })->name('api')->prefix('/api');
+
+        Route::prefix('ignored');
+
+        $this->assertSame(['/first', '/api/v1/one', '/api/v1/two'], array_column($router->toArray(), 1));
+        $this->assertSame('/api/v1/one', $router->pathForName('api.v1.one'));
+        $this->assertSame('/api/v1/two', $router->pathForName('api.v1.two'));
+    }
+
+    public function testFailedGroupRollsBackOnlyItsDeclarationsAndRestoresContext(): void
+    {
+        $router = new Router();
+        $error = new LogicException('broken');
+        $router->prefix('outer')->group(function (Router $router) use ($error): void {
+            $router->get('before', fn () => null);
+
+            try {
+                $router->prefix('failed')->group(function (Router $inner) use ($error): void {
+                    $inner->get('discard', fn () => null);
+                    $inner->group(fn (Router $nested) => $nested->get('also-discard', fn () => null));
+
+                    throw $error;
+                });
+                $this->fail('Expected the callback to throw.');
+            } catch (LogicException $caught) {
+                $this->assertSame($error, $caught);
+            }
+
+            $router->get('after', fn () => null);
+        });
+
+        $router->get('outside', fn () => null);
+        $this->assertSame(['/outer/before', '/outer/after', '/outside'], array_column($router->toArray(), 1));
+    }
+
+    public function testFinalizationInsideAGroupLeavesRegistrationOpen(): void
+    {
+        $router = new Router();
+        $router->prefix('api')->group(function (Router $inner): void {
+            try {
+                $inner->finalize();
+                $this->fail('Expected finalization inside a group to fail.');
+            } catch (LogicException $error) {
+                $this->assertStringContainsString('active group', $error->getMessage());
+            }
+
+            $inner->get('inside', fn () => null);
+        });
+
+        $router->get('outside', fn () => null);
+
+        $compiled = $router->finalize();
+
+        $this->assertSame(['/api/inside', '/outside'], array_column($compiled->routes, 'path'));
+        $this->assertSame($compiled, $router->snapshot());
+    }
+
+    public function testCompilationCanBeRetriedAndOnlySuccessFreezesBuilders(): void
+    {
+        $router = new Router();
+        $group = $router->prefix('admin')->group(function (Router $inner): void {
+            $inner->get('users', fn () => null)->name('index');
+        });
+        $route = $router->post('create', fn () => null)->name('index');
+
+        try {
+            $router->finalize();
+            $this->fail('Expected a duplicate name.');
+        } catch (LogicException $error) {
+            foreach (['index', 'GET /admin/users', 'POST /create'] as $detail) {
+                $this->assertStringContainsString($detail, $error->getMessage());
+            }
+        }
+
+        $route->name('0');
+        $group->prefix('api');
+        $compiled = $router->finalize();
+
+        $this->assertSame($compiled, $router->finalize());
+        $this->assertSame('/create', $router->pathForName('0'));
+        $this->assertSame('/api/users', $router->pathForName('index'));
+
+        foreach ([
+            fn () => $route->name('late'),
+            fn () => $route->middleware(AcceptJsonResponses::class),
+            fn () => $group->prefix('late'),
+            fn () => $group->name('late'),
+            fn () => $group->middleware(AcceptJsonResponses::class),
+            fn () => $group->group(fn () => null),
+            fn () => $router->get('late', fn () => null),
+        ] as $change) {
+            try {
+                $change();
+                $this->fail('Expected a frozen router.');
+            } catch (LogicException $error) {
+                $this->assertStringContainsString('closed', $error->getMessage());
+            }
+        }
+    }
+
+    public function testUnionAndIntersectionTypesAreResolved(): void
+    {
+        $router = new Router();
+        $router->get('/union', fn (Request|string $request): null => null);
+        $router->get('/intersection', fn (Request&\Phenix\Contracts\Arrayable $request): null => null);
+
+        $this->assertInstanceOf(RequestHandler::class, $router->toArray()[0][2]);
+        $router->get('/invalid', fn (string|int $request): null => null);
+        $this->expectException(InvalidArgumentException::class);
+        $router->finalize();
+    }
+
+    public function testRepeatedListingsPreserveDeclarationOrderWithoutReplayingGroups(): void
+    {
+        $router = App::make(Router::class);
+        $calls = 0;
+
+        Route::get('first', fn () => null);
+
+        $group = Route::prefix('api')->group(function () use (&$calls): void {
+            ++$calls;
+
+            Route::get('before', fn () => null);
+
+            Route::prefix('nested')->group(function () use (&$calls): void {
+                ++$calls;
+                Route::get('zero', fn () => null)->name('0');
+            });
+
+            Route::get('after', fn () => null);
+        });
+
+        Route::get('last', fn () => null);
+
+        $this->assertSame(2, $calls);
+        $snapshot = $router->snapshot();
+        $expected = ['/first', '/api/before', '/api/nested/zero', '/api/after', '/last'];
+
+        for ($i = 0; $i < 2; ++$i) {
+            $this->assertSame('/api/nested/zero', $router->pathForName('0'));
+            $listing = $this->phenix('route:list', ['--json' => true]);
+            $listing->assertCommandIsSuccessful();
+            $rows = json_decode($listing->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+            $this->assertSame($expected, array_column($rows, 'path'));
+        }
+
+        $group->prefix('v2');
+
+        $this->assertSame($expected, array_column($snapshot->routes, 'path'));
+        $this->assertSame('/v2/nested/zero', $router->finalize()->named['0']->path);
+        $this->assertSame(2, $calls);
+    }
+
+    public static function httpMethods(): array
     {
         return [
             ['get', HttpMethod::GET],

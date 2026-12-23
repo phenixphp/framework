@@ -138,7 +138,7 @@ class UrlGenerator
 
     protected function substituteParameters(string $path, array &$parameters): string
     {
-        return RouteTemplate::render($path, $parameters);
+        return $this->routes->templateForPath($path)->renderPath($parameters);
     }
 
     /**

@@ -11,7 +11,7 @@ use Tests\TestCase;
 
 class CorsBuildTest extends TestCase
 {
-    public function test_build_uses_current_configuration_without_mutating_previous_instances(): void
+    public function testBuildUsesCurrentConfigurationWithoutMutatingPreviousInstances(): void
     {
         Config::set('cors', ['origins' => 'https://first.example']);
         $first = Cors::build();
@@ -24,7 +24,7 @@ class CorsBuildTest extends TestCase
         self::assertSame(42, $second->toArray()['max_age']);
     }
 
-    public function test_build_rejects_missing_configuration(): void
+    public function testBuildRejectsMissingConfiguration(): void
     {
         Config::set('cors', null);
 
