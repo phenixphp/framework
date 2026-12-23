@@ -17,6 +17,7 @@ use Phenix\Util\Date as Dates;
 use Phenix\Validation\Exceptions\InvalidCollectionDefinition;
 use Phenix\Validation\Exceptions\InvalidData;
 use Phenix\Validation\Exceptions\InvalidDictionaryDefinition;
+use Phenix\Validation\Rules\Dates\Format;
 use Phenix\Validation\Types\Arr;
 use Phenix\Validation\Types\ArrList;
 use Phenix\Validation\Types\Collection;
@@ -622,6 +623,76 @@ class ValidatorTest extends TestCase
 
         $this->assertSame(['items' => [['name' => null]]], $validator->setData(['items' => [['name' => null]]])->validate());
         $this->assertSame([], $validator->failing());
+    }
+
+    /** @dataProvider decimalPlaces */
+    public function testCountsDecimalPlacesInExactAndRangeRules(float $value, int $places): void
+    {
+        $validator = new Validator(['amount' => $value], [
+            'amount' => Floating::required()->decimals($places)->decimalsBetween($places, $places),
+        ]);
+
+        $this->assertSame(['amount' => $value], $validator->validate());
+        $this->assertTrue($validator->setRules(['amount' => Floating::required()->decimals($places + 1)])->fails());
+        $this->assertTrue($validator->setRules(['amount' => Floating::required()->decimalsBetween($places + 1, $places + 2)])->fails());
+    }
+
+    public static function decimalPlaces(): array
+    {
+        return [
+            'zero' => [0.0, 0],
+            'whole number' => [1.0, 0],
+            'negative fraction' => [-1.25, 2],
+            'high precision' => [1.234567890123456, 15],
+            'small power of ten' => [1.0e-7, 7],
+            'fraction with exponent' => [1.25e-7, 9],
+            'large whole number' => [1.0e20, 0],
+        ];
+    }
+
+    public function testDecimalRulesRejectNonFiniteValues(): void
+    {
+        foreach ([INF, -INF, NAN] as $value) {
+            $validator = new Validator(['exact' => $value, 'range' => $value], [
+                'exact' => Floating::required()->decimals(0),
+                'range' => Floating::required()->decimalsBetween(0, 2),
+            ]);
+
+            $this->assertTrue($validator->fails());
+            $this->assertSame(['exact', 'range'], array_keys($validator->failing()));
+        }
+    }
+
+    public function testSingleDecimalRangeArgumentRequiresThatExactCount(): void
+    {
+        $validator = new Validator(['amount' => 1.25], ['amount' => Floating::required()->decimalsBetween(2)]);
+
+        $this->assertTrue($validator->passes());
+        $this->assertFalse($validator->setData(['amount' => 1.2])->passes());
+    }
+
+    public function testDateFormatRejectsParsingWarningsAndNullBytes(): void
+    {
+        $rule = new Format('Y-m-d');
+        $rule->setField('date');
+
+        foreach (['2026-02-30', '2025-02-29', '2026-13-01', "2026-01-01\0", '2026/01/01', null, []] as $value) {
+            $this->assertFalse($rule->setData(['date' => $value])->passes());
+        }
+
+        $this->assertTrue($rule->setData(['date' => '2024-02-29'])->passes());
+    }
+
+    public function testInvalidDatesReturnFieldErrorsAndAllowReuse(): void
+    {
+        $validator = new Validator([], ['date' => Date::required()->format('Y-m-d')]);
+
+        foreach (['2026-02-30', "2026-01-01\0", '2026/01/01'] as $value) {
+            $this->assertTrue($validator->setData(['date' => $value])->fails());
+            $this->assertSame(['date'], array_keys($validator->failing()));
+        }
+
+        $this->assertTrue($validator->setData(['date' => '2024-02-29'])->passes());
     }
 
     public function testSignedNumericLimitsAreInclusive(): void

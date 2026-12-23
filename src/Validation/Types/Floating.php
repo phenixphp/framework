@@ -67,7 +67,7 @@ class Floating extends Scalar
 
     public function decimalsBetween(int $digits, int|null $decimals = null): self
     {
-        $this->rules['decimals_between'] = DecimalDigitsBetween::new($digits, $decimals);
+        $this->rules['decimals_between'] = DecimalDigitsBetween::new($digits, $decimals ?? $digits);
 
         return $this;
     }

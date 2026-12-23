@@ -8,7 +8,7 @@ class Unique extends Exists
 {
     public function passes(): bool
     {
-        return $this->queryBuilder
+        return (clone $this->queryBuilder)
             ->whereEqual($this->column ?? $this->field, $this->getValue())
             ->count() === 0;
     }
