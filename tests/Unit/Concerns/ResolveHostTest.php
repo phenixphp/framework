@@ -16,7 +16,7 @@ class ResolveHostTest extends TestCase
     /**
      * @dataProvider validConfiguration
      */
-    public function test_resolves_valid_configuration(string $key, mixed $value, string $method, string|int $expected): void
+    public function testResolvesValidConfiguration(string $key, mixed $value, string $method, string|int $expected): void
     {
         self::assertSame($expected, $this->resolver($key, $value)->{$method}());
     }
@@ -40,7 +40,7 @@ class ResolveHostTest extends TestCase
     /**
      * @dataProvider invalidConfiguration
      */
-    public function test_rejects_invalid_configuration(string $key, mixed $value, string $method): void
+    public function testRejectsInvalidConfiguration(string $key, mixed $value, string $method): void
     {
         $resolver = $this->resolver($key, $value);
 
@@ -63,7 +63,7 @@ class ResolveHostTest extends TestCase
         }
     }
 
-    public function test_preserves_the_uri_parser_exception(): void
+    public function testPreservesTheUriParserException(): void
     {
         try {
             $this->resolver('url', 'http://[bad]')->resolvePublicHost();

@@ -23,7 +23,7 @@ use function Amp\Future\awaitAll;
 
 class ManagerTest extends TestCase
 {
-    public function test_cache_is_local_to_each_manager_and_exact_driver_name(): void
+    public function testCacheIsLocalToEachManagerAndExactDriverName(): void
     {
         $manager = new TestManager();
         $foo = $manager->driver();
@@ -37,7 +37,7 @@ class ManagerTest extends TestCase
         self::assertSame($manager->driver('0'), $manager->driver());
     }
 
-    public function test_custom_resolution_does_not_require_conventional_methods(): void
+    public function testCustomResolutionDoesNotRequireConventionalMethods(): void
     {
         $manager = new CustomManager();
         self::assertSame('custom', $manager->driver('custom')->name);
@@ -49,7 +49,7 @@ class ManagerTest extends TestCase
     }
 
     /** @dataProvider invalidDrivers */
-    public function test_invalid_driver_identifies_manager_and_name(string $name): void
+    public function testInvalidDriverIdentifiesManagerAndName(string $name): void
     {
         $manager = new TestManager();
         $foo = $manager->driver();
@@ -65,7 +65,7 @@ class ManagerTest extends TestCase
         self::assertSame($foo, $manager->driver());
     }
 
-    public function test_blank_default_is_rejected_before_custom_resolution(): void
+    public function testBlankDefaultIsRejectedBeforeCustomResolution(): void
     {
         $manager = new CustomManager();
         $manager->default = ' ';
@@ -73,14 +73,14 @@ class ManagerTest extends TestCase
         $manager->driver();
     }
 
-    public function test_factory_must_support_invocation_without_arguments(): void
+    public function testFactoryMustSupportInvocationWithoutArguments(): void
     {
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage('createBrokenDriver');
         (new TestManager())->driver('broken');
     }
 
-    public function test_invalid_return_type_does_not_poison_cache(): void
+    public function testInvalidReturnTypeDoesNotPoisonCache(): void
     {
         $manager = new TestManager();
         $manager->factory = static fn () => false;
@@ -102,7 +102,7 @@ class ManagerTest extends TestCase
     }
 
     /** @dataProvider cycles */
-    public function test_cycles_fail_and_can_be_retried(string $dependency, bool $inFiber): void
+    public function testCyclesFailAndCanBeRetried(string $dependency, bool $inFiber): void
     {
         $manager = new TestManager();
         $manager->factory = static fn () => $manager->driver($dependency);
@@ -123,7 +123,7 @@ class ManagerTest extends TestCase
         self::assertSame($manager->driver(), $manager->driver('alias'));
     }
 
-    public function test_concurrent_callers_share_one_creation(): void
+    public function testConcurrentCallersShareOneCreation(): void
     {
         $manager = new TestManager();
         $gate = new DeferredFuture();
@@ -149,7 +149,7 @@ class ManagerTest extends TestCase
         }
     }
 
-    public function test_unrelated_driver_can_resolve_while_first_is_suspended(): void
+    public function testUnrelatedDriverCanResolveWhileFirstIsSuspended(): void
     {
         $manager = new TestManager();
         $gate = new DeferredFuture();
@@ -177,7 +177,7 @@ class ManagerTest extends TestCase
     }
 
     /** @dataProvider failures */
-    public function test_concurrent_failure_preserves_cause_and_allows_retry(Throwable $failure): void
+    public function testConcurrentFailurePreservesCauseAndAllowsRetry(Throwable $failure): void
     {
         $manager = new TestManager();
         $bar = $manager->driver('bar');

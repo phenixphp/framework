@@ -44,7 +44,7 @@ use function Amp\ByteStream\buffer;
 class ExceptionPropagationTest extends TestCase
 {
     /** @dataProvider errors */
-    public function test_logger_failure_preserves_http_response(Throwable $error, bool $debug, int $status, string $message): void
+    public function testLoggerFailurePreservesHttpResponse(Throwable $error, bool $debug, int $status, string $message): void
     {
         Config::set('app.debug', $debug);
 
@@ -82,7 +82,7 @@ class ExceptionPropagationTest extends TestCase
         yield [new TokenRefreshConflict('conflict'), false, 409, 'conflict'];
     }
 
-    public function test_report_falls_back_to_php_error_log_when_logger_throws(): void
+    public function testReportFallsBackToPhpErrorLogWhenLoggerThrows(): void
     {
         $log = $this->createMock(Log::class);
         $log->expects(self::once())->method('error')->willThrowException(new LogicException('broken logger'));
@@ -96,7 +96,7 @@ class ExceptionPropagationTest extends TestCase
         $this->assertStringNotContainsString('broken logger', $contents);
     }
 
-    public function test_report_limits_causes_and_omits_their_messages(): void
+    public function testReportLimitsCausesAndOmitsTheirMessages(): void
     {
         $records = new TestHandler();
         $this->app->swap(Log::class, new Log(new Logger('test', [$records])));
@@ -116,7 +116,7 @@ class ExceptionPropagationTest extends TestCase
         $this->assertSame(['exception', 'code', 'file', 'line'], array_keys($last->context['previous'][0]));
     }
 
-    public function test_report_omits_arguments_even_when_php_captures_them(): void
+    public function testReportOmitsArgumentsEvenWhenPhpCapturesThem(): void
     {
         $records = new TestHandler();
         $this->app->swap(Log::class, new Log(new Logger('test', [$records])));
@@ -136,7 +136,7 @@ class ExceptionPropagationTest extends TestCase
         $this->assertStringNotContainsString('secret-argument', serialize($context));
     }
 
-    public function test_explicit_cancellation_preserves_the_reason_class(): void
+    public function testExplicitCancellationPreservesTheReasonClass(): void
     {
         $source = new DeferredCancellation();
         $source->cancel(new LogicException('private reason'));
@@ -146,7 +146,7 @@ class ExceptionPropagationTest extends TestCase
         $this->assertSame(LogicException::class, $result->causes()[0]['exception']);
     }
 
-    public function test_hashing_retains_safe_remote_diagnostics(): void
+    public function testHashingRetainsSafeRemoteDiagnostics(): void
     {
         $originalPool = App::make(WorkerPool::class);
         $pool = $this->createStub(WorkerPool::class);
@@ -171,7 +171,7 @@ class ExceptionPropagationTest extends TestCase
         }
     }
 
-    public function test_worker_preserves_safe_failure_metadata(): void
+    public function testWorkerPreservesSafeFailureMetadata(): void
     {
         $result = (new FailingTask())->output();
 
@@ -184,7 +184,7 @@ class ExceptionPropagationTest extends TestCase
         $this->assertStringNotContainsString('private cause', serialize($result));
     }
 
-    public function test_timeout_is_distinct_from_a_manual_failure(): void
+    public function testTimeoutIsDistinctFromAManualFailure(): void
     {
         $task = new DelayableTask(3);
         $task->setTimeout(1);
@@ -203,7 +203,7 @@ class ExceptionPropagationTest extends TestCase
         $this->assertSame([], $manual->causes());
     }
 
-    public function test_cipher_chains_invalid_keys_without_disclosing_the_prefix(): void
+    public function testCipherChainsInvalidKeysWithoutDisclosingThePrefix(): void
     {
         $cipher = new Cipher('secret-prefix:abc');
 
@@ -227,7 +227,7 @@ class ExceptionPropagationTest extends TestCase
         }
     }
 
-    public function test_malformed_payload_preserves_local_and_remote_causes(): void
+    public function testMalformedPayloadPreservesLocalAndRemoteCauses(): void
     {
         $key = random_bytes(32);
 
