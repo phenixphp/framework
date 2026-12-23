@@ -12,6 +12,7 @@ use League\Uri\Components\Query;
 use League\Uri\Http;
 use Phenix\App;
 use Phenix\Data\Collection;
+use Phenix\Database\Concerns\Query\HasAffectedRows;
 use Phenix\Database\Concerns\Query\HasRawQueries;
 use Phenix\Database\Concerns\Query\HasTransaction;
 use Phenix\Database\Constants\Action;
@@ -23,6 +24,7 @@ use function is_string;
 
 class QueryBuilder extends QueryBase
 {
+    use HasAffectedRows;
     use HasRawQueries;
     use HasTransaction;
 
@@ -209,18 +211,6 @@ class QueryBuilder extends QueryBase
     }
 
     /**
-     * @internal
-     * @throws SqlQueryError|SqlTransactionError
-     * @return int|null The number of affected rows, or null if the result cannot report it.
-     */
-    public function updateAffectedRows(array $values): int|null
-    {
-        [$dml, $params] = parent::update($values);
-
-        return $this->exec($dml, $params)->getRowCount();
-    }
-
-    /**
      * Update records and return updated data (PostgreSQL, SQLite 3.35+)
      *
      * @param array<string, mixed> $values
@@ -272,17 +262,6 @@ class QueryBuilder extends QueryBase
 
             return false;
         }
-    }
-
-    /**
-     * @throws SqlQueryError|SqlTransactionError
-     * @return int|null Number of rows deleted, or null if the driver cannot report it.
-     */
-    public function deleteAffectedRows(): int|null
-    {
-        [$dml, $params] = parent::delete();
-
-        return $this->exec($dml, $params)->getRowCount();
     }
 
     /**
