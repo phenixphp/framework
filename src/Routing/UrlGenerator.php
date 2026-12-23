@@ -10,13 +10,10 @@ use Closure;
 use DateInterval;
 use DateTimeImmutable;
 use DateTimeInterface;
-use InvalidArgumentException;
 use Phenix\Crypto\Bin2Base64;
 use Phenix\Facades\Config;
 use Phenix\Routing\Exceptions\RouteNotFoundException;
 use Phenix\Util\Str;
-
-use function array_key_exists;
 
 class UrlGenerator
 {
@@ -32,7 +29,7 @@ class UrlGenerator
 
     public function route(BackedEnum|string $name, array $parameters = [], bool $absolute = true): string
     {
-        $name = $name instanceof BackedEnum ? $name->value : $name;
+        $name = $name instanceof BackedEnum ? (string) $name->value : $name;
 
         $path = $this->resolveRouteByName($name);
         $path = $this->substituteParameters($path, $parameters);
@@ -136,38 +133,12 @@ class UrlGenerator
      */
     protected function resolveRouteByName(string $name): string
     {
-        $routes = $this->routes->toArray();
-
-        foreach ($routes as $route) {
-            if (($route[4] ?? '') === $name) {
-                return $route[1];
-            }
-        }
-
-        throw new RouteNotFoundException("Route [{$name}] not defined.");
+        return $this->routes->pathForName($name);
     }
 
-    /**
-     * Substitute route parameters in the path and remove used parameters.
-     */
     protected function substituteParameters(string $path, array &$parameters): string
     {
-        return (string) preg_replace_callback('/\{(\w+)\}/', function (array $matches) use (&$parameters): string {
-            $key = $matches[1];
-
-            if (array_key_exists($key, $parameters)) {
-                $value = (string) $parameters[$key];
-                unset($parameters[$key]);
-
-                if ($value === '.' || $value === '..' || str_contains($value, '/')) {
-                    throw new InvalidArgumentException("Route parameter [{$key}] must be a single path segment.");
-                }
-
-                return rawurlencode($value);
-            }
-
-            return $matches[0];
-        }, $path);
+        return $this->routes->templateForPath($path)->renderPath($parameters);
     }
 
     /**

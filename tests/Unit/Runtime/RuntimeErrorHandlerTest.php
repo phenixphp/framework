@@ -20,8 +20,7 @@ use function array_key_exists;
 
 class RuntimeErrorHandlerTest extends TestCase
 {
-    /** @test */
-    public function itKeepsExistingGlobalHandlerWhenStoppingAnUnstartedProxy(): void
+    public function testKeepsExistingGlobalHandlerWhenStoppingAnUnstartedProxy(): void
     {
         set_error_handler(static fn (): bool => true);
 
@@ -44,8 +43,7 @@ class RuntimeErrorHandlerTest extends TestCase
         }
     }
 
-    /** @test */
-    public function itRestoresErrorSettingsAfterStartupFailure(): void
+    public function testRestoresErrorSettingsAfterStartupFailure(): void
     {
         $app = new class (__DIR__) extends App {
             public function run(): void
@@ -72,8 +70,7 @@ class RuntimeErrorHandlerTest extends TestCase
         }
     }
 
-    /** @test */
-    public function itRestoresErrorSettingsAfterStopFailure(): void
+    public function testRestoresErrorSettingsAfterStopFailure(): void
     {
         $app = new class (__DIR__) extends App {
             public function run(): void
@@ -106,8 +103,7 @@ class RuntimeErrorHandlerTest extends TestCase
         }
     }
 
-    /** @test */
-    public function itRestoresErrorSettingsAfterInternalShutdown(): void
+    public function testRestoresErrorSettingsAfterInternalShutdown(): void
     {
         $app = new class (__DIR__) extends App {
             public function run(): void
@@ -132,8 +128,7 @@ class RuntimeErrorHandlerTest extends TestCase
         }
     }
 
-    /** @test */
-    public function itPreservesEnvironmentValues(): void
+    public function testPreservesEnvironmentValues(): void
     {
         $original = [];
         foreach (['PHENIX_RUNTIME_ZERO', 'PHENIX_RUNTIME_EMPTY'] as $key) {
@@ -158,8 +153,7 @@ class RuntimeErrorHandlerTest extends TestCase
         }
     }
 
-    /** @test */
-    public function itLoadsTheZeroEnvironmentFile(): void
+    public function testLoadsTheZeroEnvironmentFile(): void
     {
         $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'phenix-env-' . bin2hex(random_bytes(8));
         $variable = 'PHENIX_RUNTIME_ENV_FILE_TEST';
@@ -192,8 +186,7 @@ PHP;
         }
     }
 
-    /** @test */
-    public function itUsesTheSelectedEnvironmentInReusedTaskProcesses(): void
+    public function testUsesTheSelectedEnvironmentInReusedTaskProcesses(): void
     {
         $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'phenix-task-env-' . bin2hex(random_bytes(8));
         mkdir($path . DIRECTORY_SEPARATOR . 'config', 0777, true);
@@ -257,8 +250,7 @@ PHP;
         }
     }
 
-    /** @test */
-    public function itPreservesErrorsWhenFallbackLoggingIsUnavailable(): void
+    public function testPreservesErrorsWhenFallbackLoggingIsUnavailable(): void
     {
         $code = <<<'PHP'
 use Phenix\Runtime\ErrorHandling\GlobalErrorHandler;
@@ -280,8 +272,7 @@ PHP;
         self::assertSame(['delegated:original exception', 'caught:original warning'], $output);
     }
 
-    /** @test */
-    public function itPreservesOriginalErrorAndDelegatesExceptionsWhenLoggerFails(): void
+    public function testPreservesOriginalErrorAndDelegatesExceptionsWhenLoggerFails(): void
     {
         $app = new App(__DIR__);
         $app->register(Log::class, new class () {
@@ -315,8 +306,7 @@ PHP;
         }
     }
 
-    /** @test */
-    public function itLoadsOnlyPhpConfigFilesAndRejectsDuplicateKeys(): void
+    public function testLoadsOnlyPhpConfigFilesAndRejectsDuplicateKeys(): void
     {
         $path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'phenix-runtime-' . bin2hex(random_bytes(8));
         $config = $path . DIRECTORY_SEPARATOR . 'config';

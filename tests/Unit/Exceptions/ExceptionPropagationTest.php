@@ -13,6 +13,7 @@ use Amp\Http\Server\Request;
 use Amp\Parallel\Worker\Execution;
 use Amp\Parallel\Worker\WorkerPool;
 use Amp\Socket\InternetAddress;
+use Closure;
 use InvalidArgumentException;
 use League\Uri\Http;
 use LogicException;
@@ -43,7 +44,7 @@ use function Amp\ByteStream\buffer;
 class ExceptionPropagationTest extends TestCase
 {
     /** @dataProvider errors */
-    public function test_logger_failure_preserves_http_response(Throwable $error, bool $debug, int $status, string $message): void
+    public function testLoggerFailurePreservesHttpResponse(Throwable $error, bool $debug, int $status, string $message): void
     {
         Config::set('app.debug', $debug);
 
@@ -53,14 +54,24 @@ class ExceptionPropagationTest extends TestCase
         $client = $this->createStub(Client::class);
         $client->method('getRemoteAddress')->willReturn(new InternetAddress('127.0.0.1', 8080));
         $request = new Request($client, 'GET', Http::new('http://localhost/test'));
-        $response = (new ExceptionHandler(new ErrorHandler()))->handleException($request, $error);
+        $contents = $this->captureErrorLog(function () use ($request, $error, $status, $message, $debug): void {
+            $response = (new ExceptionHandler(new ErrorHandler()))->handleException($request, $error);
 
-        self::assertSame($status, $response->getStatus());
+            $this->assertSame($status, $response->getStatus());
 
-        $data = json_decode(buffer($response->getBody()), true, flags: JSON_THROW_ON_ERROR);
+            $data = json_decode(buffer($response->getBody()), true, flags: JSON_THROW_ON_ERROR);
 
-        self::assertSame($message, $data['error']);
-        self::assertSame($debug, isset($data['debug']));
+            $this->assertSame($message, $data['error']);
+            $this->assertSame($debug, isset($data['debug']));
+        });
+
+        if ($status === 409) {
+            $this->assertSame('', $contents);
+
+            return;
+        }
+
+        $this->assertStringContainsString('Failed to report ' . $error::class, $contents);
     }
 
     public static function errors(): iterable
@@ -71,34 +82,21 @@ class ExceptionPropagationTest extends TestCase
         yield [new TokenRefreshConflict('conflict'), false, 409, 'conflict'];
     }
 
-    public function test_report_falls_back_to_php_error_log_when_logger_throws(): void
+    public function testReportFallsBackToPhpErrorLogWhenLoggerThrows(): void
     {
         $log = $this->createMock(Log::class);
         $log->expects(self::once())->method('error')->willThrowException(new LogicException('broken logger'));
         $this->app->swap(Log::class, $log);
-        $path = tempnam(sys_get_temp_dir(), 'phenix-report-');
-
-        self::assertIsString($path);
-
-        $previous = ini_set('error_log', $path);
-
-        self::assertIsString($previous);
-
-        try {
+        $contents = $this->captureErrorLog(static function (): void {
             report(new RuntimeException('private error'));
+        });
 
-            $contents = file_get_contents($path);
-            self::assertIsString($contents);
-            self::assertStringContainsString('Failed to report ' . RuntimeException::class, $contents);
-            self::assertStringNotContainsString('private error', $contents);
-            self::assertStringNotContainsString('broken logger', $contents);
-        } finally {
-            ini_set('error_log', $previous);
-            unlink($path);
-        }
+        $this->assertStringContainsString('Failed to report ' . RuntimeException::class, $contents);
+        $this->assertStringNotContainsString('private error', $contents);
+        $this->assertStringNotContainsString('broken logger', $contents);
     }
 
-    public function test_report_limits_causes_and_omits_their_messages(): void
+    public function testReportLimitsCausesAndOmitsTheirMessages(): void
     {
         $records = new TestHandler();
         $this->app->swap(Log::class, new Log(new Logger('test', [$records])));
@@ -111,14 +109,14 @@ class ExceptionPropagationTest extends TestCase
 
         report($error, ['request_id' => 3]);
         [$first, $last] = $records->getRecords();
-        self::assertSame([], $first->context['previous']);
-        self::assertSame(10, $last->context['code']);
-        self::assertSame(3, $last->context['request_id']);
-        self::assertSame([9, 8, 7, 6, 5], array_column($last->context['previous'], 'code'));
-        self::assertSame(['exception', 'code', 'file', 'line'], array_keys($last->context['previous'][0]));
+        $this->assertSame([], $first->context['previous']);
+        $this->assertSame(10, $last->context['code']);
+        $this->assertSame(3, $last->context['request_id']);
+        $this->assertSame([9, 8, 7, 6, 5], array_column($last->context['previous'], 'code'));
+        $this->assertSame(['exception', 'code', 'file', 'line'], array_keys($last->context['previous'][0]));
     }
 
-    public function test_report_omits_arguments_even_when_php_captures_them(): void
+    public function testReportOmitsArgumentsEvenWhenPhpCapturesThem(): void
     {
         $records = new TestHandler();
         $this->app->swap(Log::class, new Log(new Logger('test', [$records])));
@@ -133,22 +131,22 @@ class ExceptionPropagationTest extends TestCase
 
         $context = $records->getRecords()[0]->context;
 
-        self::assertSame(LogicException::class, $context['previous'][0]['exception']);
-        self::assertStringNotContainsString('private cause', serialize($context));
-        self::assertStringNotContainsString('secret-argument', serialize($context));
+        $this->assertSame(LogicException::class, $context['previous'][0]['exception']);
+        $this->assertStringNotContainsString('private cause', serialize($context));
+        $this->assertStringNotContainsString('secret-argument', serialize($context));
     }
 
-    public function test_explicit_cancellation_preserves_the_reason_class(): void
+    public function testExplicitCancellationPreservesTheReasonClass(): void
     {
         $source = new DeferredCancellation();
         $source->cancel(new LogicException('private reason'));
         $result = (new FailingTask())->run($this->getFakeChannel(), $source->getCancellation());
 
-        self::assertTrue($result->isCancelled());
-        self::assertSame(LogicException::class, $result->causes()[0]['exception']);
+        $this->assertTrue($result->isCancelled());
+        $this->assertSame(LogicException::class, $result->causes()[0]['exception']);
     }
 
-    public function test_hashing_retains_safe_remote_diagnostics(): void
+    public function testHashingRetainsSafeRemoteDiagnostics(): void
     {
         $originalPool = App::make(WorkerPool::class);
         $pool = $this->createStub(WorkerPool::class);
@@ -164,48 +162,48 @@ class ExceptionPropagationTest extends TestCase
             (new Hash())->make('password');
             self::fail('Expected hashing failure.');
         } catch (RuntimeException $error) {
-            self::assertSame('Password hashing failed.', $error->getMessage());
-            self::assertInstanceOf(WorkerTaskException::class, $error->getPrevious());
-            self::assertSame(47, $error->getPrevious()->getCode());
-            self::assertStringNotContainsString('private reason', $error->getPrevious()->getMessage());
+            $this->assertSame('Password hashing failed.', $error->getMessage());
+            $this->assertInstanceOf(WorkerTaskException::class, $error->getPrevious());
+            $this->assertSame(47, $error->getPrevious()->getCode());
+            $this->assertStringNotContainsString('private reason', $error->getPrevious()->getMessage());
         } finally {
             $this->app->swap(WorkerPool::class, $originalPool);
         }
     }
 
-    public function test_worker_preserves_safe_failure_metadata(): void
+    public function testWorkerPreservesSafeFailureMetadata(): void
     {
         $result = (new FailingTask())->output();
 
-        self::assertSame('Worker failed', $result->message());
-        self::assertFalse($result->isCancelled());
-        self::assertSame(RuntimeException::class, $result->exceptionClass());
-        self::assertSame(41, $result->exceptionCode());
-        self::assertSame(LogicException::class, $result->causes()[0]['exception']);
-        self::assertSame(12, $result->causes()[0]['code']);
-        self::assertStringNotContainsString('private cause', serialize($result));
+        $this->assertSame('Worker failed', $result->message());
+        $this->assertFalse($result->isCancelled());
+        $this->assertSame(RuntimeException::class, $result->exceptionClass());
+        $this->assertSame(41, $result->exceptionCode());
+        $this->assertSame(LogicException::class, $result->causes()[0]['exception']);
+        $this->assertSame(12, $result->causes()[0]['code']);
+        $this->assertStringNotContainsString('private cause', serialize($result));
     }
 
-    public function test_timeout_is_distinct_from_a_manual_failure(): void
+    public function testTimeoutIsDistinctFromAManualFailure(): void
     {
         $task = new DelayableTask(3);
         $task->setTimeout(1);
         $result = $task->output();
 
-        self::assertTrue($result->isCancelled());
-        self::assertTrue($result->isFailure());
-        self::assertSame(CancelledException::class, $result->exceptionClass());
+        $this->assertTrue($result->isCancelled());
+        $this->assertTrue($result->isFailure());
+        $this->assertSame(CancelledException::class, $result->exceptionClass());
 
         $manual = Result::failure('output', $result->message());
 
-        self::assertSame('output', $manual->output());
-        self::assertFalse($manual->isCancelled());
-        self::assertNull($manual->exceptionClass());
-        self::assertNull($manual->exceptionCode());
-        self::assertSame([], $manual->causes());
+        $this->assertSame('output', $manual->output());
+        $this->assertFalse($manual->isCancelled());
+        $this->assertNull($manual->exceptionClass());
+        $this->assertNull($manual->exceptionCode());
+        $this->assertSame([], $manual->causes());
     }
 
-    public function test_cipher_chains_invalid_keys_without_disclosing_the_prefix(): void
+    public function testCipherChainsInvalidKeysWithoutDisclosingThePrefix(): void
     {
         $cipher = new Cipher('secret-prefix:abc');
 
@@ -214,8 +212,8 @@ class ExceptionPropagationTest extends TestCase
 
             self::fail('Expected invalid encryption key.');
         } catch (EncryptException $error) {
-            self::assertInstanceOf(InvalidArgumentException::class, $error->getPrevious());
-            self::assertStringNotContainsString('secret-prefix', $error->getPrevious()->getMessage());
+            $this->assertInstanceOf(InvalidArgumentException::class, $error->getPrevious());
+            $this->assertStringNotContainsString('secret-prefix', $error->getPrevious()->getMessage());
         }
 
         $payload = (new Cipher(random_bytes(32)))->encrypt('test');
@@ -225,11 +223,11 @@ class ExceptionPropagationTest extends TestCase
 
             self::fail('Expected invalid decryption key.');
         } catch (DecryptException $error) {
-            self::assertInstanceOf(InvalidArgumentException::class, $error->getPrevious());
+            $this->assertInstanceOf(InvalidArgumentException::class, $error->getPrevious());
         }
     }
 
-    public function test_malformed_payload_preserves_local_and_remote_causes(): void
+    public function testMalformedPayloadPreservesLocalAndRemoteCauses(): void
     {
         $key = random_bytes(32);
 
@@ -238,7 +236,7 @@ class ExceptionPropagationTest extends TestCase
 
             self::fail('Expected malformed payload.');
         } catch (DecryptException $error) {
-            self::assertInstanceOf(SodiumException::class, $error->getPrevious());
+            $this->assertInstanceOf(SodiumException::class, $error->getPrevious());
         }
 
         try {
@@ -247,9 +245,33 @@ class ExceptionPropagationTest extends TestCase
             self::fail('Expected malformed payload.');
         } catch (DecryptException $error) {
             $remote = $error->getPrevious();
-            self::assertInstanceOf(WorkerTaskException::class, $remote);
-            self::assertSame(DecryptException::class, $remote->originalClass);
-            self::assertSame(SodiumException::class, $remote->getPrevious()->originalClass);
+            $this->assertInstanceOf(WorkerTaskException::class, $remote);
+            $this->assertSame(DecryptException::class, $remote->originalClass);
+            $this->assertSame(SodiumException::class, $remote->getPrevious()->originalClass);
+        }
+    }
+
+    private function captureErrorLog(Closure $callback): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'phenix-report-');
+
+        $this->assertIsString($path);
+        $previous = ini_set('error_log', $path);
+
+        try {
+            $this->assertIsString($previous);
+            $callback();
+
+            $contents = file_get_contents($path);
+            $this->assertIsString($contents);
+
+            return $contents;
+        } finally {
+            if ($previous !== false) {
+                ini_set('error_log', $previous);
+            }
+
+            unlink($path);
         }
     }
 }

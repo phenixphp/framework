@@ -7,56 +7,45 @@ namespace Phenix\Routing;
 use Amp\Http\Server\Middleware;
 use Closure;
 
-class RouteGroupBuilder extends RouteBuilder
+class RouteGroupBuilder
 {
-    protected string $basePrefix;
+    private readonly RouteAttributes $attributes;
 
-    protected string $prefix = '';
-
-    protected Closure $group;
-
-    public function __construct(string $prefix = '', string $name = '', array $middleware = [])
-    {
-        $this->basePrefix = $prefix;
-        $this->baseName = $name;
-        $this->middlewares = $middleware;
+    public function __construct(
+        private readonly Router $router,
+        private readonly RouteCollection $collection,
+    ) {
+        $this->attributes = new RouteAttributes();
     }
 
     public function name(string $name): self
     {
-        $this->name = rtrim($this->baseName, '.') . '.' . trim($name, '.') . '.';
+        $this->collection->assertMutable();
+        $this->attributes->name = $name;
 
         return $this;
     }
 
     public function prefix(string $prefix): self
     {
-        $this->prefix = rtrim($this->basePrefix, '/') . '/' . trim($prefix, '/') . '/';
+        $this->collection->assertMutable();
+        $this->attributes->prefix = $prefix;
 
         return $this;
     }
 
     public function middleware(array|string|Middleware $middleware): self
     {
-        $items = $middleware instanceof Middleware ? [$middleware] : (array) $middleware;
-        $this->middlewares = array_merge($this->middlewares, $items);
+        $this->collection->assertMutable();
+        $this->attributes->append($middleware);
 
         return $this;
     }
 
     public function group(Closure $closure): self
     {
-        $this->group = $closure;
+        $this->collection->group($this->attributes, fn () => $closure($this->router));
 
         return $this;
-    }
-
-    public function toArray(): array
-    {
-        $route = new Router($this->name, $this->prefix, $this->middlewares);
-
-        ($this->group)($route);
-
-        return array_values($route->toArray());
     }
 }

@@ -35,7 +35,6 @@ use Phenix\Contracts\App as AppContract;
 use Phenix\Contracts\Makeable;
 use Phenix\Exceptions\RuntimeException;
 use Phenix\Facades\Config;
-use Phenix\Facades\Route;
 use Phenix\Http\Client\HttpClient;
 use Phenix\Http\Client\HttpClientTestLogger;
 use Phenix\Http\Constants\Protocol;
@@ -45,6 +44,7 @@ use Phenix\Logging\LoggerFactory;
 use Phenix\Packages\PackageManifest;
 use Phenix\Packages\PackageRegistry;
 use Phenix\Providers\ProviderLoader;
+use Phenix\Routing\Router as RouteRegistry;
 use Phenix\Runtime\Log;
 use Phenix\Session\SessionMiddlewareFactory;
 
@@ -183,7 +183,7 @@ class App implements AppContract, Makeable
 
     public static function has(string $key): bool
     {
-        return self::$container->has($key);
+        return isset(self::$container) && self::$container->has($key);
     }
 
     public static function fake(string $key, LegacyMockInterface|MockInterface $concrete): void
@@ -233,20 +233,13 @@ class App implements AppContract, Makeable
 
     protected function setRouter(): void
     {
+        /** @var RouteRegistry $registry */
+        $registry = self::make(RouteRegistry::class);
+        $routes = $registry->finalize();
+
         $router = new Router($this->server, $this->logger, $this->errorHandler);
 
-        /** @var array $routes */
-        $routes = self::$container->get(Route::getKeyName())->toArray();
-
-        foreach ($routes as $route) {
-            [$method, $path, $closure, $middlewares] = $route;
-
-            $router->addRoute(
-                $method->value,
-                $path,
-                Middleware\stackMiddleware($closure, ...$middlewares)
-            );
-        }
+        $routes->install($router);
 
         /** @var array $middlewares */
         $middlewares = Config::get('app.middlewares');

@@ -12,7 +12,7 @@ class DatabaseTestCaseTest extends DatabaseTestCase
     private int $migrations = 0;
     private int $truncations = 0;
 
-    public function test_it_refreshes_the_database_and_provides_faker(): void
+    public function testRefreshesTheDatabaseAndProvidesFaker(): void
     {
         self::assertSame(1, $this->migrations);
         self::assertSame(1, $this->truncations);

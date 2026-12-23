@@ -12,6 +12,7 @@ use League\Uri\Components\Query;
 use League\Uri\Http;
 use Phenix\App;
 use Phenix\Data\Collection;
+use Phenix\Database\Concerns\Query\HasAffectedRows;
 use Phenix\Database\Concerns\Query\HasRawQueries;
 use Phenix\Database\Concerns\Query\HasTransaction;
 use Phenix\Database\Constants\Action;
@@ -23,6 +24,7 @@ use function is_string;
 
 class QueryBuilder extends QueryBase
 {
+    use HasAffectedRows;
     use HasRawQueries;
     use HasTransaction;
 
@@ -206,18 +208,6 @@ class QueryBuilder extends QueryBase
 
             return false;
         }
-    }
-
-    /**
-     * @internal
-     * @throws SqlQueryError|SqlTransactionError
-     * @return int|null The number of affected rows, or null if the result cannot report it.
-     */
-    public function updateAffectedRows(array $values): int|null
-    {
-        [$dml, $params] = parent::update($values);
-
-        return $this->exec($dml, $params)->getRowCount();
     }
 
     /**

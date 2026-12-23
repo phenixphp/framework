@@ -10,7 +10,7 @@ use PHPUnit\Framework\TestCase;
 
 class CorsTest extends TestCase
 {
-    public function test_partial_configuration_has_conservative_defaults(): void
+    public function testPartialConfigurationHasConservativeDefaults(): void
     {
         $config = new Cors(['origins' => 'https://example.com']);
 
@@ -24,7 +24,7 @@ class CorsTest extends TestCase
         ], $config->toArray());
     }
 
-    public function test_explicit_values_are_preserved(): void
+    public function testExplicitValuesArePreserved(): void
     {
         $values = [
             'origins' => ['http://localhost:5173', 'https://[::1]:443'],
@@ -38,7 +38,7 @@ class CorsTest extends TestCase
         self::assertSame($values, (new Cors($values))->toArray());
     }
 
-    public function test_environment_value_in_fixture_has_precedence(): void
+    public function testEnvironmentValueInFixtureHasPrecedence(): void
     {
         $previous = $_ENV['CORS_ORIGIN'] ?? null;
 
@@ -67,7 +67,7 @@ class CorsTest extends TestCase
     /**
      * @dataProvider invalidConfigurations
      */
-    public function test_invalid_configuration_identifies_its_key(array $values, string $key): void
+    public function testInvalidConfigurationIdentifiesItsKey(array $values, string $key): void
     {
         $this->expectException(InvalidArgumentException::class);
         $this->expectExceptionMessage($key);

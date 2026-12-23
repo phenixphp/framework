@@ -6,28 +6,17 @@ namespace Phenix\Routing;
 
 use Amp\Http\Server\Middleware;
 use Closure;
-use Phenix\App;
 use Phenix\Contracts\Arrayable;
 use Phenix\Http\Constants\HttpMethod;
-use Phenix\Http\FormRequest;
-use Phenix\Http\Request;
-use Phenix\Http\Requests\ClosureRequestHandler;
-use ReflectionFunction;
-use ReflectionNamedType;
-use ReflectionParameter;
-
-use function is_array;
+use Phenix\Routing\Exceptions\RouteNotFoundException;
 
 class Router implements Arrayable
 {
-    private array $collection;
+    private readonly RouteCollection $collection;
 
-    public function __construct(
-        private string $baseName = '',
-        private string $prefix = '',
-        private array $middleware = [],
-    ) {
-        $this->collection = [];
+    public function __construct(string $baseName = '', string $prefix = '', array $middleware = [])
+    {
+        $this->collection = new RouteCollection(new RouteAttributes($baseName, $prefix, $middleware));
     }
 
     /**
@@ -35,131 +24,73 @@ class Router implements Arrayable
      */
     public function get(string $path, Closure|array $handler): RouteBuilder
     {
-        return $this->addRoute(HttpMethod::GET, $path, $handler);
+        return $this->collection->add(HttpMethod::GET, $path, $handler);
     }
 
     public function post(string $path, Closure|array $handler): RouteBuilder
     {
-        return $this->addRoute(HttpMethod::POST, $path, $handler);
+        return $this->collection->add(HttpMethod::POST, $path, $handler);
     }
 
     public function put(string $path, Closure|array $handler): RouteBuilder
     {
-        return $this->addRoute(HttpMethod::PUT, $path, $handler);
+        return $this->collection->add(HttpMethod::PUT, $path, $handler);
     }
 
     public function patch(string $path, Closure|array $handler): RouteBuilder
     {
-        return $this->addRoute(HttpMethod::PATCH, $path, $handler);
+        return $this->collection->add(HttpMethod::PATCH, $path, $handler);
     }
 
     public function delete(string $path, Closure|array $handler): RouteBuilder
     {
-        return $this->addRoute(HttpMethod::DELETE, $path, $handler);
+        return $this->collection->add(HttpMethod::DELETE, $path, $handler);
     }
 
     public function group(Closure $closure): RouteGroupBuilder
     {
-        $group = new RouteGroupBuilder($this->prefix, $this->baseName, $this->middleware);
-        $group->group($closure);
-
-        $this->collection[] = $group;
-
-        return $group;
+        return (new RouteGroupBuilder($this, $this->collection))->group($closure);
     }
 
     public function name(string $name): RouteGroupBuilder
     {
-        $group = new RouteGroupBuilder($this->prefix, $this->baseName, $this->middleware);
-        $group->name($name);
-
-        $this->collection[] = $group;
-
-        return $group;
+        return (new RouteGroupBuilder($this, $this->collection))->name($name);
     }
 
     public function prefix(string $prefix): RouteGroupBuilder
     {
-        $group = new RouteGroupBuilder($this->prefix, $this->baseName, $this->middleware);
-        $group->prefix($prefix);
-
-        $this->collection[] = $group;
-
-        return $group;
+        return (new RouteGroupBuilder($this, $this->collection))->prefix($prefix);
     }
 
     public function middleware(array|string|Middleware $middleware): RouteGroupBuilder
     {
-        $group = new RouteGroupBuilder($this->prefix, $this->baseName, $this->middleware);
-        $group->middleware($middleware);
-
-        $this->collection[] = $group;
-
-        return $group;
+        return (new RouteGroupBuilder($this, $this->collection))->middleware($middleware);
     }
 
-    /**
-     * @return array<int, array>
-     */
+    public function snapshot(): CompiledRouteCollection
+    {
+        return $this->collection->snapshot();
+    }
+
+    public function finalize(): CompiledRouteCollection
+    {
+        return $this->collection->finalize();
+    }
+
     public function toArray(): array
     {
-        return array_reduce($this->collection, function (array $routes, Arrayable $item) {
-            if ($item instanceof RouteGroupBuilder) {
-                return array_merge($routes, $item->toArray());
-            }
-
-            array_push($routes, $item->toArray());
-
-            return $routes;
-        }, []);
+        return array_map(fn (CompiledRoute $route): array => $route->toArray(), $this->snapshot()->routes);
     }
 
-    private function addRoute(HttpMethod $method, string $path, Closure|array $handler): RouteBuilder
+    /** @internal */
+    public function pathForName(string $name): string
     {
-        $route = new RouteBuilder(
-            $method,
-            $this->prefix . $path,
-            $this->callable($handler),
-            $this->baseName,
-            $this->middleware
-        );
-
-        $this->collection[] = $route;
-
-        return $route;
+        return $this->collection->pathForName($name) ?? throw new RouteNotFoundException("Route [{$name}] not defined.");
     }
 
-    /**
-     * @param array<int, string> $handler
-     */
-    private function callable(Closure|array $handler): ClosureRequestHandler
+    /** @internal */
+    public function templateForPath(string $path): RouteTemplate
     {
-        if (is_array($handler)) {
-            [$controller, $method] = $handler;
-
-            $controller = App::make($controller);
-
-            $handler = $controller->{$method}(...);
-        }
-
-        return new ClosureRequestHandler($handler, $this->resolveClosureParam($handler));
-    }
-
-    private function resolveClosureParam(Closure $closure): string
-    {
-        $reflector = new ReflectionFunction($closure);
-
-        /** @var ReflectionParameter|null $parameter */
-        $parameter = $reflector->getParameters()[0] ?? null;
-
-        if (! $parameter) {
-            return Request::class;
-        }
-
-        /** @var ReflectionNamedType|null $type */
-        $type = $parameter->getType();
-        $className = $type?->getName();
-
-        return ($className && is_subclass_of($className, FormRequest::class)) ? $className : Request::class;
+        return $this->collection->templateForPath($path);
     }
 }

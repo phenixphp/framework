@@ -36,7 +36,7 @@ class FacadeTest extends TestCase
 {
     use MockeryPHPUnitIntegration;
 
-    public function test_cache_expectations_accumulate_and_follow_the_current_binding(): void
+    public function testCacheExpectationsAccumulateAndFollowTheCurrentBinding(): void
     {
         $app = new App(__DIR__);
         $app->register(Config::class, new Config([]));
@@ -59,7 +59,7 @@ class FacadeTest extends TestCase
         self::assertSame($original, App::make(CacheManager::class));
     }
 
-    public function test_http_expectations_survive_fluent_methods_and_allow_cleanup(): void
+    public function testHttpExpectationsSurviveFluentMethodsAndAllowCleanup(): void
     {
         $app = new App(__DIR__);
         $app->register(HttpClient::class);
@@ -77,7 +77,7 @@ class FacadeTest extends TestCase
         self::assertCount(0, $logger->getRequestLog());
     }
 
-    public function test_log_expectations_keep_the_configured_logger_and_propagate_exceptions(): void
+    public function testLogExpectationsKeepTheConfiguredLoggerAndPropagateExceptions(): void
     {
         $app = new App(__DIR__);
         $handler = new TestHandler();
@@ -103,7 +103,7 @@ class FacadeTest extends TestCase
         Log::debug('fails');
     }
 
-    public function test_queue_forwards_named_arguments(): void
+    public function testQueueForwardsNamedArguments(): void
     {
         $app = new App(__DIR__);
         $manager = Mockery::mock(QueueManager::class);
@@ -118,7 +118,7 @@ class FacadeTest extends TestCase
         self::assertSame($task, Queue::pop(queueName: 'emails'));
     }
 
-    public function test_route_group_preserves_the_middleware_instance(): void
+    public function testRouteGroupPreservesTheMiddlewareInstance(): void
     {
         $app = new App(__DIR__);
         $router = new Router();
@@ -139,7 +139,7 @@ class FacadeTest extends TestCase
         self::assertSame([[$limiter], [$limiter], []], array_column($routes, 3));
     }
 
-    public function test_worker_supports_an_alternate_pool(): void
+    public function testWorkerSupportsAnAlternatePool(): void
     {
         $app = new App(__DIR__);
         $pool = Mockery::mock(WorkerPool::class);
