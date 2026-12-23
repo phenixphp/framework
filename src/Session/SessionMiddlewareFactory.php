@@ -7,7 +7,8 @@ namespace Phenix\Session;
 use Amp\Http\Server\Session\LocalSessionStorage;
 use Amp\Http\Server\Session\RedisSessionStorage;
 use Amp\Http\Server\Session\SessionFactory;
-use Amp\Http\Server\Session\SessionMiddleware as Middleware;
+use Amp\Http\Server\Session\SessionMiddleware as AmpSessionMiddleware;
+use Amp\Http\Server\Session\SessionStorage;
 use Phenix\App;
 use Phenix\Database\Constants\Connection;
 use Phenix\Redis\ClientWrapper;
@@ -15,30 +16,37 @@ use Phenix\Session\Constants\Driver;
 
 class SessionMiddlewareFactory
 {
-    public static function make(string $host): Middleware
+    public static function make(string $host): SessionMiddleware
     {
         $config = new SessionConfig();
         $cookie = new Cookie($config, $host);
+        $cookieName = $config->cookieName();
+        $attributes = $cookie->attributes();
 
-        $driver = $config->driver();
+        return new SessionMiddleware(
+            new AmpSessionMiddleware(
+                factory: new SessionFactory(storage: self::storage($config)),
+                cookieAttributes: $attributes,
+                cookieName: $cookieName,
+            ),
+            $cookie,
+            $cookieName,
+        );
+    }
 
-        $storage = new LocalSessionStorage();
+    private static function storage(SessionConfig $config): SessionStorage
+    {
+        $lifetime = $config->lifetime() * 60;
 
-        if ($driver === Driver::REDIS) {
-            $connection = Connection::redis($config->connection());
-
-            /** @var ClientWrapper $client */
-            $client = App::make($connection);
-
-            $storage = new RedisSessionStorage($client->getClient());
+        if ($config->driver() === Driver::LOCAL) {
+            return new LocalSessionStorage(sessionLifetime: $lifetime);
         }
 
-        $factory = new SessionFactory(storage: $storage);
+        $connection = Connection::redis($config->connection());
 
-        return new Middleware(
-            factory: $factory,
-            cookieAttributes: $cookie->build(),
-            cookieName: $config->cookieName(),
-        );
+        /** @var ClientWrapper $client */
+        $client = App::make($connection);
+
+        return new RedisSessionStorage($client->getClient(), sessionLifetime: $lifetime);
     }
 }
