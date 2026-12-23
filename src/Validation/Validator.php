@@ -7,17 +7,22 @@ namespace Phenix\Validation;
 use Adbar\Dot;
 use ArrayIterator;
 use Phenix\Contracts\Arrayable;
+use Phenix\Validation\Constants\ValidationAction;
 use Phenix\Validation\Contracts\Rule;
 use Phenix\Validation\Contracts\Type;
 use Phenix\Validation\Exceptions\InvalidData;
+use Phenix\Validation\Rules\IsArray;
+use Phenix\Validation\Rules\Nullable;
+use Phenix\Validation\Rules\Optional;
+use Phenix\Validation\Rules\Required;
 use Phenix\Validation\Rules\Requirement;
+use Phenix\Validation\Types\Arr;
 use Phenix\Validation\Types\ArrList;
+use Phenix\Validation\Types\ArrType;
 use Phenix\Validation\Types\Collection;
-use Phenix\Validation\Types\Dictionary;
 
 use function array_filter;
-use function array_unique;
-use function in_array;
+use function is_array;
 use function is_null;
 
 class Validator
@@ -30,9 +35,13 @@ class Validator
 
     protected array $failing = [];
 
+    /** @var array<string, ValidationAction> */
     protected array $validated = [];
 
     protected array $errors = [];
+
+    /** @var array<string, Type> */
+    private array $typesByPath = [];
 
     public function __construct(Arrayable|array $data = [], array $rules = [])
     {
@@ -89,10 +98,12 @@ class Validator
         if (! empty($this->failing)) {
             $failures = array_keys($this->failing);
 
-            throw new InvalidData('Invalid data detected: ' . array_shift($failures));
+            $firstFailure = array_shift($failures);
+
+            throw new InvalidData("Invalid data detected: {$firstFailure}");
         }
 
-        return $this->getDataFromKeys(array_unique($this->validated));
+        return $this->getDataFromKeys(array_keys($this->validated));
     }
 
     public function failing(): array
@@ -102,7 +113,35 @@ class Validator
 
     public function invalid(): array
     {
-        return $this->getDataFromKeys(array_keys($this->failing));
+        $invalid = new Dot();
+        $rejectedArrays = [];
+
+        foreach (array_keys($this->failing) as $path) {
+            $path = (string) $path;
+
+            foreach ($rejectedArrays as $parent) {
+                if (str_starts_with($path, "{$parent}.")) {
+                    continue 2;
+                }
+            }
+
+            $type = $this->typesByPath[$path] ?? null;
+
+            if (($this->validated[$path] ?? null) === ValidationAction::BUILD_CONTAINER && ! $type instanceof Arr) {
+                $invalid->set($path, []);
+            } elseif ($this->data->has($path)) {
+                $value = $this->data->get($path);
+                $invalid->set($path, $value);
+
+                if ($type instanceof Arr && is_array($value)) {
+                    $rejectedArrays[] = $path;
+                }
+            } elseif ($type?->isRequired()) {
+                $invalid->set($path, null);
+            }
+        }
+
+        return $invalid->all();
     }
 
     protected function runValidation(): void
@@ -121,23 +160,36 @@ class Validator
     {
         $this->failing = [];
         $this->validated = [];
+        $this->typesByPath = [];
         $this->rules->rewind();
     }
 
     protected function checkRules(ArrayIterator $rules, string|int|null $parent = null): void
     {
         while ($rules->valid() && ! $this->shouldStop()) {
-            $field = $rules->key();
+            $field = (string) $rules->key();
 
             /** @var Type $type */
             $type = $rules->current();
 
             $ruleSet = $type->toArray();
 
+            $path = $this->implodeKeys([$parent, $field]);
+            $this->typesByPath[$path] = $type;
             $passes = $this->checkFieldRules($field, $ruleSet['type'], $parent);
 
-            if (isset($ruleSet['definition']) && ($passes || ! $type instanceof ArrList)) {
-                $this->checkDefinition($field, $type, $ruleSet['definition'], $parent);
+            $definition = $ruleSet['definition'] ?? null;
+            $hasDefinition = ! empty($definition) || ($type instanceof ArrType && $type->hasDefinition());
+            $value = $this->data->get($path);
+
+            if ($hasDefinition && $definition !== null && is_array($value) && ($passes || ! $type instanceof ArrList)) {
+                $this->validated[$path] = ValidationAction::BUILD_CONTAINER;
+
+                if (! $this->shouldStop()) {
+                    $this->checkDefinition($field, $type, $definition, $parent);
+                }
+            } elseif ($type instanceof Collection && is_array($value) && ! $this->shouldStop()) {
+                $this->checkCollection(new ArrayIterator(), $path);
             }
 
             $rules->next();
@@ -197,21 +249,44 @@ class Validator
         $passes = $rule->passes();
 
         if (! $passes) {
-            $this->failing[$field][] = $rule->message();
+            $message = $rule->message();
+
+            if ($message === null && ($rule instanceof Optional || $rule instanceof Nullable)) {
+                $message = Required::new()->setField($field)->message();
+            }
+
+            $this->failing[$field][] = $message;
         }
 
-        $this->validated[] = $field;
+        $this->validated[$field] ??= ValidationAction::COPY_VALUE;
 
         return $passes;
     }
 
     protected function checkCollection(ArrayIterator $rules, string|int|null $parent = null): void
     {
-        $count = is_null($parent) ? count($this->data) : count($this->data[$parent]);
+        $items = $parent === null ? $this->data->all() : $this->data->get($parent);
 
-        for ($i = 0; $i < $count; $i++) {
-            $this->checkRules($rules, $this->implodeKeys([$parent, $i]));
+        foreach ($items as $index => $item) {
+            if ($this->shouldStop()) {
+                break;
+            }
 
+            $index = (string) $index;
+
+            if (! is_array($item)) {
+                $this->checkRule($index, IsArray::new(), $parent);
+
+                continue;
+            }
+
+            if ($rules->count() === 0) {
+                continue;
+            }
+
+            $path = $this->implodeKeys([$parent, $index]);
+            $this->validated[$path] = ValidationAction::BUILD_CONTAINER;
+            $this->checkRules($rules, $path);
             $rules->rewind();
         }
     }
@@ -226,15 +301,10 @@ class Validator
         $validated = new Dot();
 
         foreach ($keys as $key) {
-            /** @var Type $type */
-            $type = $this->rules[$key] ?? null;
-
-            if ($type && in_array($type::class, [Collection::class, Dictionary::class])) {
+            if (($this->validated[$key] ?? null) === ValidationAction::BUILD_CONTAINER) {
                 $validated->set($key, []);
             } elseif ($this->data->has($key)) {
                 $validated->set($key, $this->data->get($key));
-            } elseif ($this->data->has($key) === false && $type->isRequired()) {
-                $validated->set($key, null);
             }
         }
 

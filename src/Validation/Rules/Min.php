@@ -8,7 +8,7 @@ class Min extends Size
 {
     public function passes(): bool
     {
-        return $this->getValue() >= $this->limit;
+        return $this->getValue() >= $this->resolveLimit($this->limit);
     }
 
     public function message(): string|null
@@ -25,7 +25,7 @@ class Min extends Size
 
         return trans($key, [
             'field' => $this->getFieldForHumans(),
-            'min' => $this->limit,
+            'min' => $this->resolveLimit($this->limit),
         ]);
     }
 }

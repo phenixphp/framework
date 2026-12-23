@@ -8,7 +8,7 @@ class Max extends Min
 {
     public function passes(): bool
     {
-        return $this->getValue() <= $this->limit;
+        return $this->getValue() <= $this->resolveLimit($this->limit);
     }
 
     public function message(): string|null
@@ -25,7 +25,7 @@ class Max extends Min
 
         return trans($key, [
             'field' => $this->getFieldForHumans(),
-            'max' => $this->limit,
+            'max' => $this->resolveLimit($this->limit),
         ]);
     }
 }

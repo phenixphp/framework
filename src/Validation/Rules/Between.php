@@ -4,13 +4,24 @@ declare(strict_types=1);
 
 namespace Phenix\Validation\Rules;
 
+use InvalidArgumentException;
+
 class Between extends Size
 {
     protected float|int $min;
     protected float|int $max;
 
+    private float|int $signedMin;
+    private float|int $signedMax;
+
     public function __construct(float|int $min, float|int $max)
     {
+        if ($min > $max) {
+            throw new InvalidArgumentException('The minimum must not exceed the maximum.');
+        }
+
+        $this->signedMin = $min;
+        $this->signedMax = $max;
         $this->min = abs($min);
         $this->max = abs($max);
     }
@@ -19,7 +30,7 @@ class Between extends Size
     {
         $value = $this->getValue();
 
-        return $value >= $this->min && $value <= $this->max;
+        return $value >= $this->resolveLimit($this->signedMin) && $value <= $this->resolveLimit($this->signedMax);
     }
 
     public function message(): string|null
@@ -35,9 +46,9 @@ class Between extends Size
         };
 
         return trans($key, [
-              'field' => $this->getFieldForHumans(),
-            'min' => $this->min,
-            'max' => $this->max,
+            'field' => $this->getFieldForHumans(),
+            'min' => $this->resolveLimit($this->signedMin),
+            'max' => $this->resolveLimit($this->signedMax),
         ]);
     }
 }
