@@ -650,6 +650,22 @@ class ValidatorTest extends TestCase
         ];
     }
 
+    public function testDecimalErrorsDescribeTheRequiredPrecision(): void
+    {
+        $validator = new Validator(['amount' => 1.0, 'rate' => 1.0, 'tax' => 1.0], [
+            'amount' => Floating::required()->decimals(2),
+            'rate' => Floating::required()->decimalsBetween(1, 3),
+            'tax' => Floating::required()->decimalsBetween(1),
+        ]);
+
+        $this->assertTrue($validator->fails());
+        $this->assertSame([
+            'amount' => ['The amount must have exactly 2 decimal places.'],
+            'rate' => ['The rate must have between 1 and 3 decimal places.'],
+            'tax' => ['The tax must have exactly 1 decimal place.'],
+        ], $validator->failing());
+    }
+
     public function testDecimalRulesRejectNonFiniteValues(): void
     {
         foreach ([INF, -INF, NAN] as $value) {

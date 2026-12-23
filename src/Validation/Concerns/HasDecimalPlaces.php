@@ -9,6 +9,11 @@ use function strlen;
 
 trait HasDecimalPlaces
 {
+    private function decimalPlacesMessage(int $places): string
+    {
+        return trans_choice('validation.decimals', $places, ['field' => $this->getFieldForHumans()]);
+    }
+
     private function decimalPlaces(float $value): int|null
     {
         if (! is_finite($value)) {
