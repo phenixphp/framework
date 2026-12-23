@@ -40,7 +40,7 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->route('users.index');
 
-        self::assertSame('http://127.0.0.1:1337/users', $url);
+        $this->assertSame('http://127.0.0.1:1337/users', $url);
     }
 
     public function testKeepsThePublicURLIndependentFromTheBindAddress(): void
@@ -53,7 +53,7 @@ class UrlGeneratorTest extends TestCase
         $route->get('/events', fn (): Response => response()->plain('Ok'))
             ->name('events.index');
 
-        self::assertSame('https://public.example.com/events', (new UrlGenerator($route))->route('events.index'));
+        $this->assertSame('https://public.example.com/events', (new UrlGenerator($route))->route('events.index'));
     }
 
     public function testPreservesAnExplicitPublicPortWithoutAddingTheBindPort(): void
@@ -61,7 +61,7 @@ class UrlGeneratorTest extends TestCase
         Config::set('app.url', 'https://public.example.com:8443/base///');
         Config::set('app.port', 9000);
 
-        self::assertSame('https://public.example.com:8443/base/events', (new UrlGenerator(new Router()))->to('/events'));
+        $this->assertSame('https://public.example.com:8443/base/events', (new UrlGenerator(new Router()))->to('/events'));
     }
 
     public function testGeneratesAURLForANamedRouteUsingHelper(): void
@@ -71,7 +71,7 @@ class UrlGeneratorTest extends TestCase
 
         $url = route('users.index');
 
-        self::assertSame('http://127.0.0.1:1337/users', $url);
+        $this->assertSame('http://127.0.0.1:1337/users', $url);
     }
 
     public function testGeneratesAURLWithParameterSubstitution(): void
@@ -84,7 +84,7 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->route('users.show', ['user' => 42]);
 
-        self::assertSame('http://127.0.0.1:1337/users/42', $url);
+        $this->assertSame('http://127.0.0.1:1337/users/42', $url);
     }
 
     public function testGeneratesAURLWithMultipleParameterSubstitution(): void
@@ -97,7 +97,7 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->route('users.posts.show', ['user' => 5, 'post' => 10]);
 
-        self::assertSame('http://127.0.0.1:1337/users/5/posts/10', $url);
+        $this->assertSame('http://127.0.0.1:1337/users/5/posts/10', $url);
     }
 
     public function testAppendsExtraParametersAsQueryString(): void
@@ -110,7 +110,7 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->route('users.show', ['user' => 42, 'page' => 2]);
 
-        self::assertSame('http://127.0.0.1:1337/users/42?page=2', $url);
+        $this->assertSame('http://127.0.0.1:1337/users/42?page=2', $url);
     }
 
     public function testGeneratesARelativeURLWhenAbsoluteIsFalse(): void
@@ -123,7 +123,7 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->route('users.show', ['user' => 42], absolute: false);
 
-        self::assertSame('/users/42', $url);
+        $this->assertSame('/users/42', $url);
     }
 
     public function testGeneratesARelativeURLWithQueryParameters(): void
@@ -136,7 +136,7 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->route('users.index', ['page' => 3], absolute: false);
 
-        self::assertSame('/users?page=3', $url);
+        $this->assertSame('/users?page=3', $url);
     }
 
     public function testThrowsExceptionForUnknownRouteName(): void
@@ -156,8 +156,8 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->to('/dashboard', ['tab' => 'settings']);
 
-        self::assertStringStartsWith('http://', $url);
-        self::assertSame('http://127.0.0.1:1337/dashboard?tab=settings', $url);
+        $this->assertStringStartsWith('http://', $url);
+        $this->assertSame('http://127.0.0.1:1337/dashboard?tab=settings', $url);
     }
 
     public function testGeneratesHTTPURLUsingHelper(): void
@@ -167,8 +167,8 @@ class UrlGeneratorTest extends TestCase
 
         $url = url('/dashboard', ['tab' => 'settings']);
 
-        self::assertStringStartsWith('http://', $url);
-        self::assertSame('http://127.0.0.1:1337/dashboard?tab=settings', $url);
+        $this->assertStringStartsWith('http://', $url);
+        $this->assertSame('http://127.0.0.1:1337/dashboard?tab=settings', $url);
     }
 
     public function testGeneratesASecureHTTPSURL(): void
@@ -178,8 +178,8 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->secure('/dashboard', ['tab' => 'settings']);
 
-        self::assertStringStartsWith('https://', $url);
-        self::assertSame('https://127.0.0.1:1337/dashboard?tab=settings', $url);
+        $this->assertStringStartsWith('https://', $url);
+        $this->assertSame('https://127.0.0.1:1337/dashboard?tab=settings', $url);
     }
 
     public function testGeneratesASecureURLWithoutQueryParameters(): void
@@ -189,7 +189,7 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->secure('/dashboard');
 
-        self::assertSame('https://127.0.0.1:1337/dashboard', $url);
+        $this->assertSame('https://127.0.0.1:1337/dashboard', $url);
     }
 
     public function testGeneratesASignedURLWithSignatureQueryParameter(): void
@@ -202,8 +202,8 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->signedRoute('unsubscribe', ['user' => 1]);
 
-        self::assertStringContainsString('signature=', $url);
-        self::assertStringStartsWith('http://127.0.0.1:1337/unsubscribe/1?signature=', $url);
+        $this->assertStringContainsString('signature=', $url);
+        $this->assertStringStartsWith('http://127.0.0.1:1337/unsubscribe/1?signature=', $url);
     }
 
     public function testGeneratesASignedURLWithExpiration(): void
@@ -216,8 +216,8 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->signedRoute('unsubscribe', ['user' => 1], expiration: 60);
 
-        self::assertStringContainsString('expires=', $url);
-        self::assertStringContainsString('signature=', $url);
+        $this->assertStringContainsString('expires=', $url);
+        $this->assertStringContainsString('signature=', $url);
     }
 
     public function testGeneratesATemporarySignedURLWithBothExpiresAndSignature(): void
@@ -230,8 +230,8 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->temporarySignedRoute('download', 300, ['file' => 'report']);
 
-        self::assertStringContainsString('expires=', $url);
-        self::assertStringContainsString('signature=', $url);
+        $this->assertStringContainsString('expires=', $url);
+        $this->assertStringContainsString('signature=', $url);
     }
 
     public function testGeneratesATemporarySignedURLWithDateIntervalExpiration(): void
@@ -244,15 +244,15 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->temporarySignedRoute('download', new DateInterval('PT1H'), ['file' => 'doc']);
 
-        self::assertStringContainsString('expires=', $url);
-        self::assertStringContainsString('signature=', $url);
+        $this->assertStringContainsString('expires=', $url);
+        $this->assertStringContainsString('signature=', $url);
 
         // Verify the expiration timestamp is roughly 1 hour from now
         preg_match('/expires=(\d+)/', $url, $matches);
         $expires = (int) $matches[1];
 
-        self::assertGreaterThan(time() + 3500, $expires);
-        self::assertLessThanOrEqual(time() + 3600, $expires);
+        $this->assertGreaterThan(time() + 3500, $expires);
+        $this->assertLessThanOrEqual(time() + 3600, $expires);
     }
 
     public function testGeneratesATemporarySignedURLWithDateTimeInterfaceExpiration(): void
@@ -269,7 +269,7 @@ class UrlGeneratorTest extends TestCase
         preg_match('/expires=(\d+)/', $url, $matches);
         $expires = (int) $matches[1];
 
-        self::assertSame($futureTime->getTimestamp(), $expires);
+        $this->assertSame($futureTime->getTimestamp(), $expires);
     }
 
     public function testPreservesLiteralParameterTextWhenSigningARoute(): void
@@ -279,8 +279,8 @@ class UrlGeneratorTest extends TestCase
         $generator = new UrlGenerator($routes);
         $url = $generator->signedRoute('labels', ['name' => 'Q1 50%?#', 'page' => 2]);
 
-        self::assertStringContainsString('/labels/Q1%2050%25%3F%23?page=2&signature=', $url);
-        self::assertTrue($generator->hasValidSignature($this->createRequest($url)));
+        $this->assertStringContainsString('/labels/Q1%2050%25%3F%23?page=2&signature=', $url);
+        $this->assertTrue($generator->hasValidSignature($this->createRequest($url)));
     }
 
     /** @dataProvider invalidPathSegments */
@@ -305,7 +305,7 @@ class UrlGeneratorTest extends TestCase
 
         $request = $this->createRequest($url);
 
-        self::assertTrue($generator->hasValidSignature($request));
+        $this->assertTrue($generator->hasValidSignature($request));
     }
 
     public function testRejectsATamperedSignedURL(): void
@@ -323,7 +323,7 @@ class UrlGeneratorTest extends TestCase
 
         $request = $this->createRequest($tamperedUrl);
 
-        self::assertFalse($generator->hasValidSignature($request));
+        $this->assertFalse($generator->hasValidSignature($request));
     }
 
     public function testRejectsARequestWithMissingSignature(): void
@@ -338,7 +338,7 @@ class UrlGeneratorTest extends TestCase
 
         $request = $this->createRequest($url);
 
-        self::assertFalse($generator->hasValidSignature($request));
+        $this->assertFalse($generator->hasValidSignature($request));
     }
 
     public function testRejectsAnExpiredSignedURL(): void
@@ -354,7 +354,7 @@ class UrlGeneratorTest extends TestCase
 
         $request = $this->createRequest($url);
 
-        self::assertFalse($generator->hasValidSignature($request));
+        $this->assertFalse($generator->hasValidSignature($request));
     }
 
     public function testAcceptsASignedURLWithoutExpiration(): void
@@ -369,7 +369,7 @@ class UrlGeneratorTest extends TestCase
 
         $request = $this->createRequest($url);
 
-        self::assertTrue($generator->signatureHasNotExpired($request));
+        $this->assertTrue($generator->signatureHasNotExpired($request));
     }
 
     public function testValidatesSignatureIgnoringSpecifiedQueryParameters(): void
@@ -387,7 +387,7 @@ class UrlGeneratorTest extends TestCase
 
         $request = $this->createRequest($urlWithExtra);
 
-        self::assertTrue($generator->hasValidSignature($request, ignoreQuery: ['tracking']));
+        $this->assertTrue($generator->hasValidSignature($request, ignoreQuery: ['tracking']));
     }
 
     public function testValidatesSignatureWithClosureBasedIgnoreQuery(): void
@@ -406,7 +406,7 @@ class UrlGeneratorTest extends TestCase
 
         $ignore = fn (): array => ['fbclid', 'utm_source'];
 
-        self::assertTrue($generator->hasValidSignature($request, ignoreQuery: $ignore));
+        $this->assertTrue($generator->hasValidSignature($request, ignoreQuery: $ignore));
     }
 
     public function testResolvesRouteNamesWithinGroups(): void
@@ -424,7 +424,7 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->route('admin.users.show', ['user' => 7]);
 
-        self::assertSame('http://127.0.0.1:1337/admin/users/7', $url);
+        $this->assertSame('http://127.0.0.1:1337/admin/users/7', $url);
     }
 
     public function testSupportsBackedEnumAsRouteName(): void
@@ -439,27 +439,27 @@ class UrlGeneratorTest extends TestCase
 
         $url = $generator->route($enum);
 
-        self::assertSame('http://127.0.0.1:1337/settings', $url);
+        $this->assertSame('http://127.0.0.1:1337/settings', $url);
     }
 
     public function testRelativeTemporaryUrlWithPatternPassesSignatureValidation(): void
     {
         $router = new Router();
-        $router->get('/items/{id:[0-9]{2}}', fn () => null)->name('items');
+        $router->get('/items/{id:[0-9]{2}(?=\.json)}.json', fn (): null => null)->name('items');
         $urls = new UrlGenerator($router);
         $path = $urls->temporarySignedRoute('items', 60, ['id' => 42], absolute: false);
         $request = $this->createRequest("http://localhost{$path}");
 
-        self::assertSame('/items/42', $request->getUri()->getPath());
-        self::assertTrue($urls->hasValidSignature($request, absolute: false));
+        $this->assertSame('/items/42.json', $request->getUri()->getPath());
+        $this->assertTrue($urls->hasValidSignature($request, absolute: false));
     }
 
     public function testResolvesAnIntegerBackedEnumAsARouteName(): void
     {
         $router = new Router();
-        $router->get('/zero', fn () => null)->name('0');
+        $router->get('/zero', fn (): null => null)->name('0');
 
-        self::assertSame('/zero', (new UrlGenerator($router))->route(NumericRouteName::Zero, absolute: false));
+        $this->assertSame('/zero', (new UrlGenerator($router))->route(NumericRouteName::Zero, absolute: false));
     }
 
     public static function invalidPathSegments(): array

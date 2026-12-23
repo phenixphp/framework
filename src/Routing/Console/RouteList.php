@@ -5,13 +5,17 @@ declare(strict_types=1);
 namespace Phenix\Routing\Console;
 
 use Phenix\App;
-use Phenix\Http\Constants\HttpMethod;
+use Phenix\Routing\CompiledRoute;
 use Phenix\Routing\Router;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Helper\Table;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\InputOption;
+use Symfony\Component\Console\Output\ConsoleOutputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
+use Throwable;
+
+use function is_string;
 
 class RouteList extends Command
 {
@@ -31,7 +35,7 @@ class RouteList extends Command
 
     protected function configure(): void
     {
-        $this->setHelp('This command allows you to list all registered routes...')
+        $this->setHelp('List routes in registration order. Use -v to show middleware and parameters.')
             ->addOption('name', null, InputOption::VALUE_REQUIRED, 'Filter by route name (supports partial match)')
             ->addOption('method', null, InputOption::VALUE_REQUIRED, 'Filter by HTTP method')
             ->addOption('path', null, InputOption::VALUE_REQUIRED, 'Filter by path (supports partial match)')
@@ -43,96 +47,82 @@ class RouteList extends Command
         /** @var Router $router */
         $router = App::make(Router::class);
 
-        $routes = $router->toArray();
+        try {
+            $routes = $router->snapshot()->routes;
+        } catch (Throwable $error) {
+            $stderr = $output instanceof ConsoleOutputInterface ? $output->getErrorOutput() : $output;
+            $stderr->writeln($error->getMessage(), OutputInterface::OUTPUT_RAW);
 
-        $routes = $this->filterRoutes(
-            $routes,
-            (string) $input->getOption('name'),
-            (string) $input->getOption('method'),
-            (string) $input->getOption('path')
-        );
+            return Command::FAILURE;
+        }
+
+        $name = (string) $input->getOption('name');
+        $method = (string) $input->getOption('method');
+        $path = (string) $input->getOption('path');
+        $routes = array_values(array_filter($routes, static fn (CompiledRoute $route): bool =>
+            ($method === '' || strcasecmp($route->method->value, $method) === 0)
+            && str_contains($route->name, $name)
+            && str_contains($route->path, $path)));
 
         if ($input->getOption('json')) {
             $this->renderJson($output, $routes);
-
-            return Command::SUCCESS;
+        } else {
+            $this->renderTable($output, $routes);
         }
-
-        $this->renderTable($output, $routes);
 
         return Command::SUCCESS;
     }
 
-    /**
-     * @param array<int, array> $routes
-     * @return array<int, array>
-     */
-    private function filterRoutes(array $routes, string $name, string $method, string $path): array
-    {
-        return array_values(array_filter($routes, function (array $route) use ($name, $method, $path): bool {
-            /** @var HttpMethod $routeMethod */
-            [$routeMethod, $routePath, , , $routeName, ] = $route;
-
-            $match = true;
-
-            if ($method !== '' && strcasecmp($routeMethod->value, $method) !== 0) {
-                $match = false;
-            }
-
-            if ($match && $name !== '' && ! str_contains($routeName, $name)) {
-                $match = false;
-            }
-
-            if ($match && $path !== '' && ! str_contains($routePath, $path)) {
-                $match = false;
-            }
-
-            return $match;
-        }));
-    }
-
-    /**
-     * @param array<int, array> $routes
-     */
+    /** @param list<CompiledRoute> $routes */
     private function renderJson(OutputInterface $output, array $routes): void
     {
-        $json = array_map(function (array $route) {
-            /** @var HttpMethod $method */
-            [$method, $path, , $middlewares, $name, $params] = $route;
+        $json = array_map(fn (CompiledRoute $route): array => [
+            'method' => $route->method->value,
+            'path' => $route->path,
+            'name' => $route->name === '' ? null : $route->name,
+            'middlewares' => $this->middlewareNames($route),
+            'params' => $route->template->params,
+            'action' => $route->action(),
+            'constraints' => (object) $route->template->constraints,
+        ], $routes);
 
-            return [
-                'method' => $method->value,
-                'path' => $path,
-                'name' => $name === '' ? null : $name,
-                'middlewares' => array_map(fn ($mw): string => is_object($mw) ? $mw::class : (string) $mw, $middlewares),
-                'params' => $params,
-            ];
-        }, $routes);
-
-        $output->writeln(json_encode($json, JSON_PRETTY_PRINT));
+        $output->writeln(json_encode($json, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
     }
 
-    /**
-     * @param array<int, array> $routes
-     */
+    /** @param list<CompiledRoute> $routes */
     private function renderTable(OutputInterface $output, array $routes): void
     {
         $table = new Table($output);
-        $table->setHeaders(['Method', 'Path', 'Name', 'Middleware', 'Params']);
+        $headers = ['Method', 'Path', 'Name', 'Action'];
+
+        if ($output->isVerbose()) {
+            array_push($headers, 'Middleware', 'Params');
+        }
+
+        $table->setHeaders($headers);
 
         foreach ($routes as $route) {
-            /** @var HttpMethod $method */
-            [$method, $path, , $middlewares, $name, $params] = $route;
+            $row = [$route->method->value, $route->path, $route->name, $this->shortName($route->action())];
 
-            $table->addRow([
-                sprintf('<info>%-6s</info>', $method->value),
-                $path,
-                $name,
-                implode(',', array_map(fn ($mw): string => is_object($mw) ? basename(str_replace('\\', '/', $mw::class)) : (string) $mw, $middlewares)),
-                empty($params) ? '' : implode(',', $params),
-            ]);
+            if ($output->isVerbose()) {
+                $row[] = implode(', ', array_map($this->shortName(...), $this->middlewareNames($route)));
+                $row[] = implode(', ', $route->template->params);
+            }
+
+            $table->addRow($row);
         }
 
         $table->render();
+    }
+
+    /** @return list<string> */
+    private function middlewareNames(CompiledRoute $route): array
+    {
+        return array_map(fn ($item): string => is_string($item) ? $item : $item::class, $route->middlewares);
+    }
+
+    private function shortName(string $name): string
+    {
+        return basename(str_replace('\\', '/', $name));
     }
 }
