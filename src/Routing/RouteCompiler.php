@@ -101,13 +101,13 @@ class RouteCompiler
 
             [$controller, $method] = $handler;
 
-            if (! class_exists($controller) || ! method_exists($controller, $method)) {
+            if ((! class_exists($controller) && ! interface_exists($controller)) || ! method_exists($controller, $method)) {
                 throw new InvalidArgumentException("Unknown action [{$controller}@{$method}].");
             }
 
             $reflector = new ReflectionMethod($controller, $method);
 
-            if (! $reflector->isPublic() || $reflector->isAbstract() || $reflector->isConstructor()) {
+            if (! $reflector->isPublic() || $reflector->isConstructor()) {
                 throw new InvalidArgumentException("Invalid action [{$controller}@{$method}].");
             }
         }

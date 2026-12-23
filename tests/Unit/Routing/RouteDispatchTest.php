@@ -7,6 +7,7 @@ namespace Tests\Unit\Routing;
 use Amp\Http\Server\DefaultErrorHandler;
 use Amp\Http\Server\Driver\Client;
 use Amp\Http\Server\HttpServer;
+use Amp\Http\Server\Middleware;
 use Amp\Http\Server\Request as ServerRequest;
 use Amp\Http\Server\Router as AmpRouter;
 use Closure;
@@ -19,7 +20,10 @@ use Phenix\Http\Response;
 use Phenix\Routing\Router;
 use Phenix\Routing\UrlGenerator;
 use Psr\Log\NullLogger;
+use ReflectionClass;
 use Tests\TestCase;
+use Tests\Unit\Routing\Internal\AbstractItemController;
+use Tests\Unit\Routing\Internal\ItemActions;
 use Tests\Unit\Routing\Internal\ItemController;
 use Tests\Unit\Routing\Internal\RecordingMiddleware;
 
@@ -28,7 +32,14 @@ use function Amp\Http\Server\Middleware\stackMiddleware;
 
 class RouteDispatchTest extends TestCase
 {
-    public function testGeneratedPathDispatchesThroughTheMiddlewareStack(): void
+    public static function contracts(): iterable
+    {
+        yield 'interface' => [ItemActions::class, Middleware::class];
+        yield 'abstract class' => [AbstractItemController::class, RecordingMiddleware::class];
+    }
+
+    /** @dataProvider contracts */
+    public function testGeneratedPathDispatchesThroughTheMiddlewareStack(string $controller, string $middleware): void
     {
         $router = App::make(Router::class);
         Config::set('app.key', Crypto::generateEncodedKey());
@@ -53,8 +64,25 @@ class RouteDispatchTest extends TestCase
         $this->assertSame('/api/stop', $router->pathForName('stop'));
         $stop->middleware(new RecordingMiddleware('stop', $record));
 
-        $router->post('/create/{id:[0-9]+}', [ItemController::class, 'store'])
-            ->name('store')->middleware(RecordingMiddleware::class);
+        $router->post('/create/{id:[0-9]+}', [$controller, 'store'])
+            ->name('store')->middleware($middleware);
+
+        $this->app->register($controller, function () use ($record): ItemController {
+            $record('controller');
+
+            return new ItemController($record);
+        });
+        $this->app->register($middleware, function () use ($record): RecordingMiddleware {
+            $record('middleware');
+
+            return new RecordingMiddleware('class', $record);
+        });
+
+        $table = $this->phenix('route:list');
+        $table->assertCommandIsSuccessful();
+        $shortName = (new ReflectionClass($controller))->getShortName();
+        $this->assertStringContainsString("{$shortName}@store", $table->getDisplay());
+
         $listing = $this->phenix('route:list', ['--json' => true]);
         $listing->assertCommandIsSuccessful();
         $routes = json_decode($listing->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
@@ -63,19 +91,8 @@ class RouteDispatchTest extends TestCase
         $this->assertSame('Closure', $routes[0]['action']);
         $this->assertSame(['id', 'slug'], $routes[0]['params']);
         $this->assertSame(['id' => '[0-9]{2}(?=\.json)'], $routes[0]['constraints']);
-        $this->assertSame(ItemController::class . '@store', $routes[3]['action']);
-        $this->assertSame([RecordingMiddleware::class], $routes[3]['middlewares']);
-
-        $this->app->register(ItemController::class, function () use ($record): ItemController {
-            $record('controller');
-
-            return new ItemController($record);
-        });
-        $this->app->register(RecordingMiddleware::class, function () use ($record): RecordingMiddleware {
-            $record('middleware');
-
-            return new RecordingMiddleware('class', $record);
-        });
+        $this->assertSame("{$controller}@store", $routes[3]['action']);
+        $this->assertSame([$middleware], $routes[3]['middlewares']);
 
         $server = $this->createMock(HttpServer::class);
         $start = null;
