@@ -275,6 +275,17 @@ class QueryBuilder extends QueryBase
     }
 
     /**
+     * @throws SqlQueryError|SqlTransactionError
+     * @return int|null Number of rows deleted, or null if the driver cannot report it.
+     */
+    public function deleteAffectedRows(): int|null
+    {
+        [$dml, $params] = parent::delete();
+
+        return $this->exec($dml, $params)->getRowCount();
+    }
+
+    /**
      * Delete records and return deleted data (PostgreSQL, SQLite 3.35+)
      *
      * @param array<int, string> $columns
