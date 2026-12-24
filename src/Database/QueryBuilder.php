@@ -59,8 +59,6 @@ class QueryBuilder extends QueryBase
 
     public function count(string $column = '*'): int
     {
-        $this->ast->action = Action::SELECT;
-
         [$dml, $params] = parent::count($column);
 
         /** @var array<string, int> $count */

@@ -589,6 +589,71 @@ class ValidatorTest extends TestCase
         $this->assertSame([0 => 'Ana', 4 => ['name' => 'Bob']], $validator->validate());
     }
 
+    public function testExplicitIndexBeforeListPreservesInputOrderAndJsonShape(): void
+    {
+        $input = ['tags' => ['a', 'b', 'c']];
+        $rules = [
+            'tags.1' => Str::required(),
+            'tags' => ArrList::required()->define(Str::required()),
+        ];
+        $validator = new Validator($input, $rules);
+        $result = $validator->validate();
+
+        $this->assertTrue(array_is_list($result['tags']));
+        $this->assertSame($input, $result);
+        $this->assertSame('{"tags":["a","b","c"]}', json_encode($result, JSON_THROW_ON_ERROR));
+        $this->assertSame($input, $validator->setRules(array_reverse($rules, true))->validate());
+    }
+
+    public function testExplicitDescendantsPreserveNestedListAndCollectionOrder(): void
+    {
+        $input = ['items' => [
+            ['tags' => ['a', 'b'], 'extra' => 1],
+            ['tags' => ['c', 'd'], 'extra' => 2],
+        ]];
+        $validator = new Validator($input, [
+            'items.1.tags.1' => Str::required(),
+            'items.1' => Arr::required(),
+            'items' => Collection::required()->define([
+                'tags' => ArrList::required()->define(Str::required()),
+            ]),
+        ]);
+
+        $this->assertSame(['items' => [
+            ['tags' => ['a', 'b']],
+            ['tags' => ['c', 'd']],
+        ]], $validator->validate());
+    }
+
+    public function testDefinedChildFiltersCopiedParentInEitherRuleOrder(): void
+    {
+        $input = ['user' => ['id' => 1, 'profile' => ['name' => 'Ana', 'extra' => true]]];
+        $rules = [
+            'user' => Arr::required(),
+            'user.profile' => Arr::required()->define(['name' => Str::required(), 'nickname' => Str::optional()]),
+        ];
+        $expected = ['user' => ['id' => 1, 'profile' => ['name' => 'Ana']]];
+        $validator = new Validator($input, $rules);
+
+        $this->assertSame($expected, $validator->validate());
+        $this->assertSame($expected, $validator->setRules(array_reverse($rules, true))->validate());
+        $rules['user.profile'] = Arr::required()->define([]);
+        $this->assertSame(['user' => ['id' => 1, 'profile' => []]], $validator->setRules($rules)->validate());
+        $this->assertSame($input, $validator->setRules(['user' => Arr::required()])->validate());
+    }
+
+    public function testDefinedGrandchildFiltersCopiedDataThroughAnImplicitParent(): void
+    {
+        $input = ['user' => ['details' => ['id' => 5, 'profile' => ['name' => null, 'extra' => true]]]];
+        $validator = new Validator($input, [
+            'user.details.profile.name' => Str::nullable(),
+            'user.details.profile' => Arr::required()->define(['nickname' => Str::optional()]),
+            'user' => Arr::required(),
+        ]);
+
+        $this->assertSame(['user' => ['details' => ['id' => 5, 'profile' => ['name' => null]]]], $validator->validate());
+    }
+
     public function testCollectionWithoutDefinitionRejectsInvalidItemsByIndex(): void
     {
         $validator = new Validator(['items' => [['name' => 'Ana'], 42, null, false, 'invalid']], [
@@ -611,6 +676,9 @@ class ValidatorTest extends TestCase
             Arr::required()->min(2),
             Arr::required()->max(0),
             Arr::required()->size(2),
+            Dictionary::required()->min(2),
+            Dictionary::required()->max(0),
+            Dictionary::required()->size(2),
         ] as $type) {
             $input = ['items' => [['details' => ['name' => 'Ana']]]];
             $validator = new Validator($input, [
@@ -637,6 +705,40 @@ class ValidatorTest extends TestCase
 
         $this->assertTrue($validator->setRules(['user' => Arr::required()->define($definition)])->fails());
         $this->assertSame(['user' => ['name' => 42, 'missing' => null]], $validator->invalid());
+    }
+
+    public function testDictionarySizeFailureTakesPrecedenceOverChildFailures(): void
+    {
+        $input = ['user' => ['profile' => ['name' => 42, 'extra' => true]]];
+        $validator = new Validator($input, [
+            'user.profile' => Dictionary::required()->min(3)->define([
+                'name' => Str::required(),
+                'missing' => Str::required(),
+            ]),
+        ]);
+
+        $this->assertTrue($validator->fails());
+        $this->assertSame(['user.profile', 'user.profile.name', 'user.profile.missing'], array_keys($validator->failing()));
+        $this->assertSame($input, $validator->invalid());
+        $this->assertTrue($validator->stopOnFailure()->fails());
+        $this->assertSame(['user.profile'], array_keys($validator->failing()));
+        $this->assertSame($input, $validator->invalid());
+
+        $input['user']['profile']['other'] = 'test';
+        $this->assertTrue($validator->setData($input)->fails());
+        $this->assertSame(['user' => ['profile' => ['name' => 42]]], $validator->invalid());
+    }
+
+    public function testInvalidPreservesDictionaryWhenOnlyItsStructureFails(): void
+    {
+        $input = ['profile' => ['name' => 'Ana', 'extra' => []]];
+        $validator = new Validator($input, [
+            'profile' => Dictionary::required()->define(['name' => Str::required()]),
+        ]);
+
+        $this->assertTrue($validator->fails());
+        $this->assertSame(['profile'], array_keys($validator->failing()));
+        $this->assertSame($input, $validator->invalid());
     }
 
     public function testNestedRequirementsReportMessagesAndRetainMissingInvalidFields(): void

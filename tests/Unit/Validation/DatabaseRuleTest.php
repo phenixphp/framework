@@ -9,6 +9,7 @@ use Amp\Sql\SqlStatement;
 use Amp\Sql\SqlTransaction;
 use Phenix\App;
 use Phenix\Database\Constants\Connection;
+use Phenix\Database\Constants\Driver;
 use Phenix\Database\QueryBuilder;
 use Phenix\Runtime\Config;
 use Phenix\Validation\Types\Str;
@@ -53,7 +54,7 @@ class DatabaseRuleTest extends TestCase
     }
 
     /** @dataProvider lockModes */
-    public function testUniquePreservesExplicitLockOnEachIsolatedQuery(string $method, string $lock): void
+    public function testUniqueUsesDriverSpecificCountLocks(Driver $driver, string $method, string|null $lock): void
     {
         $sql = [];
         $bindings = [];
@@ -76,7 +77,7 @@ class DatabaseRuleTest extends TestCase
         $connection = $this->createMock(SqlConnection::class);
         $connection->expects($this->never())->method('prepare');
         $app = new App(__DIR__);
-        $app->register(Config::class, new Config(['database' => ['default' => 'mysql']]));
+        $app->register(Config::class, new Config(['database' => ['default' => $driver->value]]));
         $app->register(Connection::default(), $connection);
 
         $original = null;
@@ -95,18 +96,28 @@ class DatabaseRuleTest extends TestCase
         $this->assertFalse($clone->unlock()->isLocked());
         $this->assertTrue($original->isLocked());
         $this->assertSame(0, $original->count());
+        $this->assertTrue($original->isLocked());
 
         $this->assertSame([[7, 'Ana'], [7, 'Bob'], [7]], $bindings);
+
         foreach ($sql as $query) {
-            $this->assertStringEndsWith($lock, $query);
+            $this->assertStringContainsString('COUNT(*)', $query);
+
+            if ($lock === null) {
+                $this->assertStringNotContainsString(' FOR ', $query);
+            } else {
+                $this->assertStringEndsWith($lock, $query);
+            }
         }
     }
 
     public static function lockModes(): array
     {
         return [
-            'update' => ['lockForUpdate', 'FOR UPDATE'],
-            'share' => ['lockForShare', 'FOR SHARE'],
+            'mysql update' => [Driver::MYSQL, 'lockForUpdate', 'FOR UPDATE'],
+            'mysql share' => [Driver::MYSQL, 'lockForShare', 'FOR SHARE'],
+            'postgresql update' => [Driver::POSTGRESQL, 'lockForUpdate', null],
+            'postgresql share' => [Driver::POSTGRESQL, 'lockForShare', null],
         ];
     }
 }

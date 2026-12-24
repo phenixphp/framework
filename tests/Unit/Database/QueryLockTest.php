@@ -48,6 +48,30 @@ class QueryLockTest extends TestCase
         ];
     }
 
+    public function testPostgresCountOmitsLocksAndPreservesTheClonedSelect(): void
+    {
+        $query = (new QueryGenerator(Driver::POSTGRESQL))->table('users')
+            ->select(['name'])->whereEqual('team', 7)->lockForUpdate();
+        $clone = clone $query;
+
+        $this->assertSame(['SELECT COUNT("id") FROM "users" WHERE "team" = $1', [7]], $clone->count('id'));
+        $this->assertTrue($clone->isLocked());
+        $this->assertSame(['SELECT "name" FROM "users" WHERE "team" = $1 FOR UPDATE', [7]], $clone->get());
+        $this->assertSame($query->get(), $clone->get());
+
+        $clone->lockForShareSkipLocked();
+        $this->assertSame(['SELECT COUNT(*) FROM "users" WHERE "team" = $1', [7]], $clone->count());
+        $this->assertStringEndsWith('FOR SHARE SKIP LOCKED', $clone->get()[0]);
+        $this->assertStringEndsWith('FOR UPDATE', $query->get()[0]);
+    }
+
+    public function testMysqlCountRetainsTheExplicitLock(): void
+    {
+        $query = (new QueryGenerator(Driver::MYSQL))->table('users')->whereEqual('team', 7)->lockForUpdate();
+
+        $this->assertSame(['SELECT COUNT(*) FROM `users` WHERE `team` = ? FOR UPDATE', [7]], (clone $query)->count());
+    }
+
     public function testPaginationOnlyLocksThePageQuery(): void
     {
         $count = $this->createMock(SqlStatement::class);
