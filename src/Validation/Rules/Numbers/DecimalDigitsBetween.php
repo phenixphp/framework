@@ -6,9 +6,8 @@ namespace Phenix\Validation\Rules\Numbers;
 
 use Phenix\Facades\Translator;
 use Phenix\Validation\Concerns\HasDecimalPlaces;
-use Phenix\Validation\Rules\Between;
 
-class DecimalDigitsBetween extends Between
+class DecimalDigitsBetween extends DigitCountBetween
 {
     use HasDecimalPlaces;
 

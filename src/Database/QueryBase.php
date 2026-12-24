@@ -36,7 +36,6 @@ abstract class QueryBase extends Clause implements QueryBuilder, Builder
     public function __clone(): void
     {
         $this->ast = clone $this->ast;
-        $this->ast->lock = null;
     }
 
     protected function resetBaseProperties(): void

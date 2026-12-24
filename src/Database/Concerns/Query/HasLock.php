@@ -11,19 +11,9 @@ use function in_array;
 
 trait HasLock
 {
-    protected bool $isLocked = false;
-
     public function lock(Lock $lockType): static
     {
-        if (! $this->supportsLock($lockType)) {
-            $this->isLocked = false;
-            $this->ast->lock = null;
-
-            return $this;
-        }
-
-        $this->isLocked = true;
-        $this->ast->lock = $lockType;
+        $this->ast->lock = $this->supportsLock($lockType) ? $lockType : null;
 
         return $this;
     }
@@ -80,7 +70,6 @@ trait HasLock
 
     public function unlock(): static
     {
-        $this->isLocked = false;
         $this->ast->lock = null;
 
         return $this;
@@ -88,7 +77,7 @@ trait HasLock
 
     public function isLocked(): bool
     {
-        return $this->isLocked;
+        return $this->ast->lock !== null;
     }
 
     protected function buildLock(): string

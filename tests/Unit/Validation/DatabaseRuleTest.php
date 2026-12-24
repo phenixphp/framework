@@ -6,6 +6,7 @@ namespace Tests\Unit\Validation;
 
 use Amp\Sql\SqlConnection;
 use Amp\Sql\SqlStatement;
+use Amp\Sql\SqlTransaction;
 use Phenix\App;
 use Phenix\Database\Constants\Connection;
 use Phenix\Database\QueryBuilder;
@@ -48,6 +49,64 @@ class DatabaseRuleTest extends TestCase
         return [
             'exists' => ['exists', 1],
             'unique' => ['unique', 0],
+        ];
+    }
+
+    /** @dataProvider lockModes */
+    public function testUniquePreservesExplicitLockOnEachIsolatedQuery(string $method, string $lock): void
+    {
+        $sql = [];
+        $bindings = [];
+        $statement = $this->createMock(SqlStatement::class);
+        $statement->expects($this->exactly(3))->method('execute')
+            ->willReturnCallback(function (array $params) use (&$bindings): Result {
+                $bindings[] = array_values($params);
+
+                return new Result([['result' => 0]]);
+            });
+
+        $transaction = $this->createMock(SqlTransaction::class);
+        $transaction->expects($this->exactly(3))->method('prepare')
+            ->willReturnCallback(function (string $query) use (&$sql, $statement): SqlStatement {
+                $sql[] = $query;
+
+                return $statement;
+            });
+
+        $connection = $this->createMock(SqlConnection::class);
+        $connection->expects($this->never())->method('prepare');
+        $app = new App(__DIR__);
+        $app->register(Config::class, new Config(['database' => ['default' => 'mysql']]));
+        $app->register(Connection::default(), $connection);
+
+        $original = null;
+        $rule = Str::required()->unique('users', 'name', static function (QueryBuilder $query) use ($method, $transaction, &$original): void {
+            $query->setTransaction($transaction)->whereEqual('team', 7)->{$method}();
+            $original = $query;
+        });
+        $validator = new Validator(['name' => 'Ana'], ['name' => $rule]);
+
+        $this->assertTrue($validator->passes());
+        $this->assertTrue($validator->setData(['name' => 'Bob'])->passes());
+        $this->assertInstanceOf(QueryBuilder::class, $original);
+        $this->assertTrue($original->isLocked());
+        $clone = clone $original;
+        $this->assertTrue($clone->isLocked());
+        $this->assertFalse($clone->unlock()->isLocked());
+        $this->assertTrue($original->isLocked());
+        $this->assertSame(0, $original->count());
+
+        $this->assertSame([[7, 'Ana'], [7, 'Bob'], [7]], $bindings);
+        foreach ($sql as $query) {
+            $this->assertStringEndsWith($lock, $query);
+        }
+    }
+
+    public static function lockModes(): array
+    {
+        return [
+            'update' => ['lockForUpdate', 'FOR UPDATE'],
+            'share' => ['lockForShare', 'FOR SHARE'],
         ];
     }
 }

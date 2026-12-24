@@ -301,9 +301,17 @@ class Validator
         $validated = new Dot();
 
         foreach ($keys as $key) {
+            $key = (string) $key;
+
             if (($this->validated[$key] ?? null) === ValidationAction::BUILD_CONTAINER) {
-                $validated->set($key, []);
-            } elseif ($this->data->has($key)) {
+                if (! $validated->has($key)) {
+                    $validated->set($key, []);
+                }
+
+                continue;
+            }
+
+            if ($this->data->has($key)) {
                 $validated->set($key, $this->data->get($key));
             }
         }

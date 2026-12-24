@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Phenix\Validation\Concerns;
 
-use function is_finite;
 use function strlen;
 
 trait HasDecimalPlaces
@@ -16,13 +15,16 @@ trait HasDecimalPlaces
 
     private function decimalPlaces(float $value): int|null
     {
-        if (! is_finite($value)) {
+        // Format the float with the shortest round-trip representation and a fixed decimal separator.
+        $decimal = sprintf('%.*H', -1, $value);
+
+        if (preg_match('/\A-?[0-9]++(?:\.([0-9]++))?(?:E([+-]?[0-9]++))?\z/', $decimal, $matches) !== 1) {
             return null;
         }
 
-        [$mantissa, $exponent] = explode('e', json_encode($value, JSON_THROW_ON_ERROR)) + [1 => '0'];
-        $fraction = explode('.', $mantissa)[1] ?? '';
+        $fraction = $matches[1] ?? '';
+        $exponent = (int) ($matches[2] ?? 0);
 
-        return max(0, strlen(rtrim($fraction, '0')) - (int) $exponent);
+        return max(0, strlen(rtrim($fraction, '0')) - $exponent);
     }
 }

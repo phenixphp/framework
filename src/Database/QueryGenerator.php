@@ -17,12 +17,6 @@ class QueryGenerator extends QueryBase
         $this->setDriver($driver);
     }
 
-    public function __clone(): void
-    {
-        parent::__clone();
-        $this->isLocked = false;
-    }
-
     public function insert(array $data): array
     {
         return parent::insert($data);

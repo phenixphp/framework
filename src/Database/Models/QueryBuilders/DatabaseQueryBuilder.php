@@ -53,7 +53,6 @@ class DatabaseQueryBuilder extends QueryBuilder
     {
         parent::__clone();
         $this->relationships = [];
-        $this->isLocked = false;
     }
 
     public function addSelect(array $columns): static

@@ -555,6 +555,40 @@ class ValidatorTest extends TestCase
         $this->assertSame(['arr' => []], $validator->setRules(['arr' => Arr::required()->define([])])->validate());
     }
 
+    public function testProjectionPreservesDescendantsRegardlessOfRuleOrder(): void
+    {
+        $input = [
+            'user' => ['name' => 'Ana', 'extra' => true],
+            'items' => [['details' => ['name' => 'Bob', 'extra' => true]]],
+        ];
+        $rules = [
+            'user.name' => Str::required(),
+            'items.0.details.name' => Str::required(),
+            'user' => Arr::required()->define(['name' => Str::required(), 'nickname' => Str::optional()]),
+            'items' => Collection::required()->define([
+                'details' => Arr::required()->define(['name' => Str::required(), 'nickname' => Str::optional()]),
+            ]),
+        ];
+        $expected = [
+            'user' => ['name' => 'Ana'],
+            'items' => [['details' => ['name' => 'Bob']]],
+        ];
+
+        $validator = new Validator($input, $rules);
+        $this->assertSame($expected, $validator->validate());
+        $this->assertSame(array_reverse($expected, true), $validator->setRules(array_reverse($rules, true))->validate());
+    }
+
+    public function testProjectionSupportsNumericRootKeys(): void
+    {
+        $validator = new Validator([0 => 'Ana', 4 => ['name' => 'Bob', 'extra' => true]], [
+            0 => Str::required(),
+            4 => Arr::required()->define(['name' => Str::required(), 'nickname' => Str::optional()]),
+        ]);
+
+        $this->assertSame([0 => 'Ana', 4 => ['name' => 'Bob']], $validator->validate());
+    }
+
     public function testCollectionWithoutDefinitionRejectsInvalidItemsByIndex(): void
     {
         $validator = new Validator(['items' => [['name' => 'Ana'], 42, null, false, 'invalid']], [
@@ -628,13 +662,27 @@ class ValidatorTest extends TestCase
     /** @dataProvider decimalPlaces */
     public function testCountsDecimalPlacesInExactAndRangeRules(float $value, int $places): void
     {
-        $validator = new Validator(['amount' => $value], [
-            'amount' => Floating::required()->decimals($places)->decimalsBetween($places, $places),
-        ]);
+        $validator = new Validator(['amount' => $value]);
+        $originalPrecision = ini_get('precision');
+        $originalSerializePrecision = ini_get('serialize_precision');
 
-        $this->assertSame(['amount' => $value], $validator->validate());
-        $this->assertTrue($validator->setRules(['amount' => Floating::required()->decimals($places + 1)])->fails());
-        $this->assertTrue($validator->setRules(['amount' => Floating::required()->decimalsBetween($places + 1, $places + 2)])->fails());
+        try {
+            ini_set('precision', '2');
+
+            foreach (['-1', '2', '17'] as $precision) {
+                ini_set('serialize_precision', $precision);
+                $validator->setRules([
+                    'amount' => Floating::required()->decimals($places)->decimalsBetween($places, $places),
+                ]);
+                $this->assertTrue($validator->passes(), "serialize_precision={$precision}");
+                $this->assertSame(['amount' => $value], $validator->validated());
+                $this->assertTrue($validator->setRules(['amount' => Floating::required()->decimals($places + 1)])->fails());
+                $this->assertTrue($validator->setRules(['amount' => Floating::required()->decimalsBetween($places + 1, $places + 2)])->fails());
+            }
+        } finally {
+            ini_set('precision', $originalPrecision);
+            ini_set('serialize_precision', $originalSerializePrecision);
+        }
     }
 
     public static function decimalPlaces(): array
@@ -642,11 +690,15 @@ class ValidatorTest extends TestCase
         return [
             'zero' => [0.0, 0],
             'whole number' => [1.0, 0],
+            'one decimal place' => [0.1, 1],
+            'three decimal places' => [1.234, 3],
             'negative fraction' => [-1.25, 2],
             'high precision' => [1.234567890123456, 15],
             'small power of ten' => [1.0e-7, 7],
             'fraction with exponent' => [1.25e-7, 9],
             'large whole number' => [1.0e20, 0],
+            'negative scientific notation' => [-1.25e-7, 9],
+            'positive exponent' => [1.2345678901234568e16, 0],
         ];
     }
 
@@ -722,6 +774,38 @@ class ValidatorTest extends TestCase
         $this->assertTrue($validator->setData(['int' => -1, 'float' => 0.5])->passes());
         $this->assertFalse($validator->setData(['int' => 0, 'float' => -1.6])->passes());
         $this->assertSame(['int', 'float'], array_keys($validator->failing()));
+    }
+
+    public function testCountRangesNormalizeNegativeLimitsBeforeComparingThem(): void
+    {
+        $validator = new Validator([], [
+            'integer' => Integer::required()->digitsBetween(-2, -4),
+            'float' => Floating::required()->digitsBetween(-2, -4),
+            'decimals' => Floating::required()->decimalsBetween(-2, -4),
+            'signed' => Integer::required()->between(-10, -5),
+        ]);
+
+        $this->assertTrue($validator->setData(['integer' => 12, 'float' => 12.5, 'decimals' => 0.12, 'signed' => -10])->passes());
+        $this->assertTrue($validator->setData(['integer' => 1234, 'float' => 1234.5, 'decimals' => 0.1234, 'signed' => -5])->passes());
+        $this->assertTrue($validator->setData(['integer' => 12345, 'float' => 1.5, 'decimals' => 0.1, 'signed' => 5])->fails());
+        $this->assertSame(['integer', 'float', 'decimals', 'signed'], array_keys($validator->failing()));
+    }
+
+    /** @dataProvider invertedCountRanges */
+    public function testRejectsInvertedNormalizedCountRanges(string $type, string $method): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        $type::required()->{$method}(-4, -2);
+    }
+
+    public static function invertedCountRanges(): array
+    {
+        return [
+            'integer digits' => [Integer::class, 'digitsBetween'],
+            'floating digits' => [Floating::class, 'digitsBetween'],
+            'decimal places' => [Floating::class, 'decimalsBetween'],
+        ];
     }
 
     public function testFormRequestReturnsProjectedDataAndReadableValidationErrors(): void
