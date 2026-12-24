@@ -18,7 +18,7 @@ trait HasDecimalPlaces
         // Format the float with the shortest round-trip representation and a fixed decimal separator.
         $decimal = sprintf('%.*H', -1, $value);
 
-        if (preg_match('/\A-?[0-9]++(?:\.([0-9]++))?(?:E([+-]?[0-9]++))?\z/', $decimal, $matches) !== 1) {
+        if (preg_match('/\A-?\d++(?:\.(\d++))?(?:E([+-]?\d++))?\z/', $decimal, $matches) !== 1) {
             return null;
         }
 

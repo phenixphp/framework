@@ -17,40 +17,21 @@ use Phenix\Validation\Rules\Nullable;
 use Phenix\Validation\Rules\Optional;
 use Phenix\Validation\Rules\Required;
 use Phenix\Validation\Rules\Requirement;
-use Phenix\Validation\Types\Arr;
 use Phenix\Validation\Types\ArrList;
 use Phenix\Validation\Types\ArrType;
 use Phenix\Validation\Types\Collection;
-use Phenix\Validation\Types\Dictionary;
 
 use function array_filter;
-use function count;
 use function is_array;
 use function is_null;
 
-class Validator
+class Validator extends ValidatorBase
 {
-    protected Dot $data;
-
     protected ArrayIterator $rules;
 
     protected bool $stopOnFail = false;
 
-    protected array $failing = [];
-
-    /** @var array<string, ValidationAction> */
-    protected array $validated = [];
-
     protected array $errors = [];
-
-    /** @var array<string, Type> */
-    private array $typesByPath = [];
-
-    /** @var array<string, true> */
-    private array $dottedPaths = [];
-
-    /** @var array<string, true> */
-    private array $invalidDictionaryTypes = [];
 
     public function __construct(Arrayable|array $data = [], array $rules = [])
     {
@@ -122,52 +103,7 @@ class Validator
 
     public function invalid(): array
     {
-        $invalid = new Dot();
-        $rejectedArrays = [];
-
-        foreach (array_keys($this->failing) as $path) {
-            $path = (string) $path;
-
-            foreach ($rejectedArrays as $parent) {
-                if (str_starts_with($path, "{$parent}.")) {
-                    continue 2;
-                }
-            }
-
-            $type = $this->typesByPath[$path] ?? null;
-
-            if (isset($this->invalidDictionaryTypes[$path])) {
-                continue;
-            }
-
-            $keepValue = $type instanceof Arr || $type instanceof Dictionary;
-
-            if (($this->validated[$path] ?? null) === ValidationAction::BUILD_CONTAINER && ! $keepValue) {
-                if (! $invalid->has($path)) {
-                    $invalid->set($path, []);
-                }
-            } elseif ($this->data->has($path)) {
-                $value = $this->data->get($path);
-                $invalid->set($path, $value);
-
-                if ($keepValue && is_array($value)) {
-                    $rejectedArrays[] = $path;
-                }
-            } elseif ($type?->isRequired()) {
-                $invalid->set($path, null);
-            }
-        }
-
-        // A structural error is represented by its failing children when available.
-        foreach ($this->invalidDictionaryTypes as $path => $_) {
-            $path = (string) $path;
-
-            if (! $invalid->has($path)) {
-                $invalid->set($path, $this->data->get($path));
-            }
-        }
-
-        return $invalid->all();
+        return $this->getInvalidData();
     }
 
     protected function runValidation(): void
@@ -331,66 +267,5 @@ class Validator
     protected function implodeKeys(array $keys): string
     {
         return implode('.', array_filter($keys, fn ($key) => ! is_null($key)));
-    }
-
-    protected function getDataFromKeys(array $keys)
-    {
-        $validated = new Dot();
-
-        if ($this->dottedPaths !== []) {
-            $keys = $this->parentsFirst($keys);
-        }
-
-        foreach ($keys as $key) {
-            $key = (string) $key;
-
-            if (($this->validated[$key] ?? null) === ValidationAction::BUILD_CONTAINER) {
-                $container = [];
-                $type = $this->typesByPath[$key] ?? null;
-
-                // Explicit index rules may visit a later item before the list definition.
-                if ($this->dottedPaths !== [] && ($type instanceof ArrList || $type instanceof Collection)) {
-                    $container = array_fill(0, count($this->data->get($key)), []);
-                }
-
-                $validated->set($key, $container);
-
-                continue;
-            }
-
-            $value = $this->data->get($key);
-
-            if ($value !== null || $this->data->has($key)) {
-                $validated->set($key, $value);
-            }
-        }
-
-        return $validated->all();
-    }
-
-    private function parentsFirst(array $keys): array
-    {
-        $ordered = [];
-
-        foreach ($keys as $key) {
-            if (isset($this->dottedPaths[$key])) {
-                $path = (string) $key;
-                $offset = 0;
-
-                while (($dot = strpos($path, '.', $offset)) !== false) {
-                    $parent = substr($path, 0, $dot);
-
-                    if (isset($this->validated[$parent])) {
-                        $ordered[$parent] = true;
-                    }
-
-                    $offset = $dot + 1;
-                }
-            }
-
-            $ordered[$key] = true;
-        }
-
-        return array_keys($ordered);
     }
 }
