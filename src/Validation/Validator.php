@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Phenix\Validation;
 
-use Adbar\Dot;
 use ArrayIterator;
 use Phenix\Contracts\Arrayable;
 use Phenix\Validation\Constants\ValidationAction;
@@ -12,6 +11,7 @@ use Phenix\Validation\Contracts\Rule;
 use Phenix\Validation\Contracts\Type;
 use Phenix\Validation\Exceptions\InvalidData;
 use Phenix\Validation\Rules\IsArray;
+use Phenix\Validation\Rules\IsCollection;
 use Phenix\Validation\Rules\IsDictionary;
 use Phenix\Validation\Rules\Nullable;
 use Phenix\Validation\Rules\Optional;
@@ -52,7 +52,7 @@ class Validator extends ValidatorBase
             $data = $data->toArray();
         }
 
-        $this->data = new Dot($data);
+        $this->data = new ValidationData($data);
 
         return $this;
     }
@@ -124,7 +124,7 @@ class Validator extends ValidatorBase
         $this->validated = [];
         $this->typesByPath = [];
         $this->dottedPaths = [];
-        $this->invalidDictionaryTypes = [];
+        $this->invalidContainerTypes = [];
         $this->rules->rewind();
     }
 
@@ -218,8 +218,8 @@ class Validator extends ValidatorBase
         $passes = $rule->passes();
 
         if (! $passes) {
-            if ($rule instanceof IsDictionary) {
-                $this->invalidDictionaryTypes[$field] = true;
+            if ($rule instanceof IsDictionary || $rule instanceof IsCollection) {
+                $this->invalidContainerTypes[$field] = true;
             }
 
             $message = $rule->message();
@@ -239,25 +239,27 @@ class Validator extends ValidatorBase
     protected function checkCollection(ArrayIterator $rules, string|int|null $parent = null): void
     {
         $items = $parent === null ? $this->data->all() : $this->data->get($parent);
+        $hasRules = $rules->count() > 0;
 
         foreach ($items as $index => $item) {
             if ($this->shouldStop()) {
                 break;
             }
 
-            $index = (string) $index;
+            $isArray = is_array($item);
 
-            if (! is_array($item)) {
-                $this->checkRule($index, IsArray::new(), $parent);
+            if ($isArray && ! $hasRules) {
+                continue;
+            }
+
+            $path = $this->implodeKeys([$parent, (string) $index]);
+
+            if (! $isArray) {
+                $this->failing[$path][] = IsArray::new()->setField($path)->message();
 
                 continue;
             }
 
-            if ($rules->count() === 0) {
-                continue;
-            }
-
-            $path = $this->implodeKeys([$parent, $index]);
             $this->validated[$path] = ValidationAction::BUILD_CONTAINER;
             $this->checkRules($rules, $path);
             $rules->rewind();

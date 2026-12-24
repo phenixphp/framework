@@ -605,6 +605,38 @@ class ValidatorTest extends TestCase
         $this->assertSame($input, $validator->setRules(array_reverse($rules, true))->validate());
     }
 
+    public function testArrayDefinitionProjectsOnlyDeclaredListIndicesInInputOrder(): void
+    {
+        $validator = new Validator(['tags' => ['a', 'b', 'c', 'extra']], [
+            'tags.1' => Str::required(),
+            'tags' => Arr::required()->define([Str::required(), Str::required(), Str::required()]),
+        ]);
+
+        $result = $validator->validate();
+        $this->assertSame(['tags' => ['a', 'b', 'c']], $result);
+        $this->assertTrue(array_is_list($result['tags']));
+        $this->assertSame('{"tags":["a","b","c"]}', json_encode($result, JSON_THROW_ON_ERROR));
+    }
+
+    public function testSparseArrayDefinitionPreservesIndicesAndProjectedChildren(): void
+    {
+        $item = Arr::required()->define(['name' => Str::nullable()]);
+        $validator = new Validator(['items' => [['tags' => [
+            ['name' => null, 'extra' => 1],
+            ['name' => 'Skipped'],
+            ['name' => 'Ana', 'extra' => 2],
+        ]]]], [
+            'items' => Collection::required()->define([
+                'tags' => Arr::required()->define([2 => $item, 0 => $item, 4 => Str::optional()]),
+            ]),
+        ]);
+
+        $this->assertSame(['items' => [['tags' => [
+            0 => ['name' => null],
+            2 => ['name' => 'Ana'],
+        ]]]], $validator->validate());
+    }
+
     public function testExplicitDescendantsPreserveNestedListAndCollectionOrder(): void
     {
         $input = ['items' => [
@@ -668,6 +700,115 @@ class ValidatorTest extends TestCase
 
         $input = ['items' => [['name' => 'Ana', 'extra' => true], []]];
         $this->assertSame($input, $validator->setData($input)->validate());
+    }
+
+    public function testLiteralKeysCannotHideInvalidCollectionItems(): void
+    {
+        foreach ([Collection::required(), Collection::required()->define(['name' => Str::required()])] as $type) {
+            $validator = new Validator([
+                'items' => [['name' => 'Ana'], 42, null],
+                'items.1' => ['extra' => true],
+                'items.2' => ['name' => 'Bob'],
+            ], ['items' => $type]);
+
+            $this->assertTrue($validator->fails());
+            $this->assertSame(['items.1', 'items.2'], array_keys($validator->failing()));
+            $this->assertSame(['The items.1 must be an array.'], $validator->failing()['items.1']);
+            $this->assertSame(['items' => [1 => 42, 2 => null]], $validator->invalid());
+            $this->assertTrue($validator->stopOnFailure()->fails());
+            $this->assertSame(['items' => [1 => 42]], $validator->invalid());
+        }
+    }
+
+    public function testNestedCollectionRulesReadOnlyTheActualDescendants(): void
+    {
+        $input = [
+            'user.items' => [['name' => 'Shadow']],
+            'user.items.0.name' => 'Shadow',
+            'user.items.0.nickname' => 'Shadow',
+            'user' => ['items' => [[]]],
+        ];
+        $validator = new Validator($input, [
+            'user' => Arr::required()->define([
+                'items' => Collection::required()->define(['name' => Str::required(), 'nickname' => Str::optional()]),
+            ]),
+        ]);
+
+        $this->assertTrue($validator->fails());
+        $this->assertSame(['user.items.0.name'], array_keys($validator->failing()));
+        $this->assertSame(['user' => ['items' => [['name' => null]]]], $validator->invalid());
+
+        $input['user']['items'][0]['name'] = 'Ana';
+        $this->assertSame($input['user'], $validator->setData($input)->validate()['user']);
+        $this->assertSame([], $validator->invalid());
+    }
+
+    public function testLiteralDottedFieldsRemainAvailableWithoutANestedParent(): void
+    {
+        $validator = new Validator([
+            'user.name' => 'Ana',
+            'user.nickname' => null,
+            'user.items' => [['name' => 'Book', 'extra' => true]],
+            'user.items.0.name' => 'Shadow',
+        ], [
+            'user.name' => Str::required(),
+            'user.nickname' => Str::nullable(),
+            'user.items' => Collection::required()->define(['name' => Str::required()]),
+        ]);
+
+        $this->assertSame(['user' => [
+            'name' => 'Ana',
+            'nickname' => null,
+            'items' => [['name' => 'Book']],
+        ]], $validator->validate());
+    }
+
+    public function testInvalidPreservesCollectionSizeFailuresIncludingRejectedChildren(): void
+    {
+        foreach ([Collection::required()->min(2), Collection::required()->max(0), Collection::required()->size(2)] as $type) {
+            $input = ['user' => ['items' => [['name' => 'Ana', 'extra' => 1]]]];
+            $validator = new Validator($input, [
+                'user' => Arr::required()->define(['items' => $type->define(['name' => Str::required()])]),
+            ]);
+
+            $this->assertTrue($validator->fails());
+            $this->assertSame(['user.items'], array_keys($validator->failing()));
+            $this->assertSame($input, $validator->invalid());
+
+            unset($input['user']['items'][0]['name']);
+            $this->assertTrue($validator->setData($input)->fails());
+            $this->assertSame(['user.items', 'user.items.0.name'], array_keys($validator->failing()));
+            $this->assertSame($input, $validator->invalid());
+        }
+    }
+
+    public function testStructurallyInvalidCollectionReportsRejectedItemsAndResetsOnReuse(): void
+    {
+        $validator = new Validator(['items' => [42, 43]], [
+            'items' => Collection::required()->min(2)->define(['name' => Str::required()]),
+        ]);
+
+        $this->assertTrue($validator->fails());
+        $this->assertSame(['items', 'items.0', 'items.1'], array_keys($validator->failing()));
+        $this->assertSame(['items' => [42, 43]], $validator->invalid());
+
+        $input = ['items' => [['name' => 'Ana']]];
+        $this->assertTrue($validator->setData($input)->fails());
+        $this->assertSame($input, $validator->invalid());
+    }
+
+    public function testRejectedAncestorMatchesWholeSegmentsOnly(): void
+    {
+        $items = array_fill(0, 11, ['name' => 'Ana', 'extra' => true]);
+        $items[1] = ['other' => 1];
+        $items[10]['name'] = 42;
+        $validator = new Validator(['items' => $items], [
+            'items.1' => Arr::required()->min(2)->define(['name' => Str::required()]),
+            'items.10.name' => Str::required(),
+        ]);
+
+        $this->assertTrue($validator->fails());
+        $this->assertSame(['items' => [1 => ['other' => 1], 10 => ['name' => 42]]], $validator->invalid());
     }
 
     public function testInvalidPreservesAnArrayRejectedByItsOwnRules(): void
@@ -936,6 +1077,13 @@ class ValidatorTest extends TestCase
         $this->expectException(InvalidArgumentException::class);
 
         Integer::required()->between(5, -5);
+    }
+
+    public function testInvertedFloatingRangeIsRejectedWhenConstructed(): void
+    {
+        $this->expectException(InvalidArgumentException::class);
+
+        Floating::required()->between(-2.5, -4.5);
     }
 
     public static function invalidDictionaryDefinitions(): array

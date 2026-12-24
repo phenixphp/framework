@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Phenix\Validation\Types;
 
-use Phenix\Validation\Rules\Between;
 use Phenix\Validation\Rules\In;
 use Phenix\Validation\Rules\Max;
 use Phenix\Validation\Rules\Min;
@@ -14,15 +13,11 @@ use Phenix\Validation\Rules\Numbers\DecimalDigitsBetween;
 use Phenix\Validation\Rules\Numbers\FloatingDigits;
 use Phenix\Validation\Rules\Numbers\FloatingDigitsBetween;
 use Phenix\Validation\Rules\Numbers\IsFloat;
+use Phenix\Validation\Rules\Numbers\NumericBetween;
 use Phenix\Validation\Rules\TypeRule;
 
 class Floating extends Scalar
 {
-    protected function defineType(): TypeRule
-    {
-        return IsFloat::new();
-    }
-
     public function min(float $limit)
     {
         $this->rules['min'] = Min::new($limit);
@@ -39,7 +34,7 @@ class Floating extends Scalar
 
     public function between(float $min, float $max): self
     {
-        $this->rules['between'] = Between::new($min, $max);
+        $this->rules['between'] = NumericBetween::new($min, $max);
 
         return $this;
     }
@@ -84,5 +79,10 @@ class Floating extends Scalar
         $this->rules['not_in'] = NotIn::new(array_values($values));
 
         return $this;
+    }
+
+    protected function defineType(): TypeRule
+    {
+        return IsFloat::new();
     }
 }

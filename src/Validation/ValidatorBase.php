@@ -9,9 +9,10 @@ use Phenix\Validation\Constants\ValidationAction;
 use Phenix\Validation\Contracts\Type;
 use Phenix\Validation\Types\Arr;
 use Phenix\Validation\Types\ArrList;
+use Phenix\Validation\Types\ArrType;
 use Phenix\Validation\Types\Collection;
-use Phenix\Validation\Types\Dictionary;
 
+use function array_is_list;
 use function count;
 use function is_array;
 
@@ -32,7 +33,7 @@ abstract class ValidatorBase
     protected array $dottedPaths = [];
 
     /** @var array<string, true> */
-    protected array $invalidDictionaryTypes = [];
+    protected array $invalidContainerTypes = [];
 
     protected function getInvalidData(): array
     {
@@ -42,17 +43,17 @@ abstract class ValidatorBase
         foreach (array_keys($this->failing) as $path) {
             $path = (string) $path;
 
-            if (isset($this->invalidDictionaryTypes[$path]) || $this->hasRejectedAncestor($path, $rejectedArrays)) {
+            if (isset($this->invalidContainerTypes[$path]) || $this->hasRejectedAncestor($path, $rejectedArrays)) {
                 continue;
             }
 
             if ($this->addInvalidValue($invalid, $path)) {
-                $rejectedArrays[] = $path;
+                $rejectedArrays[$path] = true;
             }
         }
 
         // A structural error is represented by its failing children when available.
-        foreach ($this->invalidDictionaryTypes as $path => $_) {
+        foreach ($this->invalidContainerTypes as $path => $_) {
             $path = (string) $path;
 
             if (! $invalid->has($path)) {
@@ -65,7 +66,8 @@ abstract class ValidatorBase
 
     protected function getDataFromKeys(array $keys)
     {
-        $validated = new Dot();
+        $validated = new ValidationData();
+        $lists = [];
 
         if ($this->dottedPaths !== []) {
             $keys = $this->parentsFirst($keys);
@@ -75,15 +77,13 @@ abstract class ValidatorBase
             $key = (string) $key;
 
             if (($this->validated[$key] ?? null) === ValidationAction::BUILD_CONTAINER) {
-                $container = [];
                 $type = $this->typesByPath[$key] ?? null;
 
-                // Explicit index rules may visit a later item before the list definition.
-                if ($this->dottedPaths !== [] && ($type instanceof ArrList || $type instanceof Collection)) {
-                    $container = array_fill(0, count($this->data->get($key)), []);
+                if ($type instanceof Arr && array_is_list($this->data->get($key))) {
+                    $lists[] = $key;
                 }
 
-                $validated->set($key, $container);
+                $validated->set($key, $this->emptyContainer($key, $type));
 
                 continue;
             }
@@ -95,16 +95,48 @@ abstract class ValidatorBase
             }
         }
 
+        $this->restoreListOrder($validated, $lists);
+
         return $validated->all();
     }
 
-    /** @param list<string> $rejectedArrays */
+    private function emptyContainer(string $path, Type|null $type): array
+    {
+        // Explicit index rules may visit a later item before the list definition.
+        if ($this->dottedPaths !== [] && ($type instanceof ArrList || $type instanceof Collection)) {
+            return array_fill(0, count($this->data->get($path)), []);
+        }
+
+        return [];
+    }
+
+    /** @param list<string> $lists */
+    private function restoreListOrder(Dot $validated, array $lists): void
+    {
+        foreach ($lists as $path) {
+            $projected = $validated->get($path);
+
+            if (array_is_list($projected)) {
+                continue;
+            }
+
+            // The source is a list. Sort only selected indices without filling gaps.
+            ksort($projected, SORT_NUMERIC);
+            $validated->set($path, $projected);
+        }
+    }
+
+    /** @param array<string, true> $rejectedArrays */
     private function hasRejectedAncestor(string $path, array $rejectedArrays): bool
     {
-        foreach ($rejectedArrays as $parent) {
-            if (str_starts_with($path, "{$parent}.")) {
+        $offset = 0;
+
+        while (($dot = strpos($path, '.', $offset)) !== false) {
+            if (isset($rejectedArrays[substr($path, 0, $dot)])) {
                 return true;
             }
+
+            $offset = $dot + 1;
         }
 
         return false;
@@ -114,7 +146,7 @@ abstract class ValidatorBase
     private function addInvalidValue(Dot $invalid, string $path): bool
     {
         $type = $this->typesByPath[$path] ?? null;
-        $keepValue = $type instanceof Arr || $type instanceof Dictionary;
+        $keepValue = $type instanceof ArrType;
 
         if (($this->validated[$path] ?? null) === ValidationAction::BUILD_CONTAINER && ! $keepValue) {
             if (! $invalid->has($path)) {
@@ -124,8 +156,9 @@ abstract class ValidatorBase
             return false;
         }
 
-        if ($this->data->has($path)) {
-            $value = $this->data->get($path);
+        $value = $this->data->get($path);
+
+        if ($value !== null || $this->data->has($path)) {
             $invalid->set($path, $value);
 
             return $keepValue && is_array($value);
