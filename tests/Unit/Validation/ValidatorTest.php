@@ -589,6 +589,69 @@ class ValidatorTest extends TestCase
         $this->assertSame([0 => 'Ana', 4 => ['name' => 'Bob']], $validator->validate());
     }
 
+    public function testSelectedScalarCannotBeReplacedByALiteralDescendant(): void
+    {
+        $rules = ['a.b' => Integer::required(), 'a' => Str::required()];
+        $validator = new Validator(['a' => 'x', 'a.b' => 2]);
+
+        foreach ([$rules, array_reverse($rules, true)] as $order) {
+            $this->assertFalse($validator->setRules($order)->passes());
+            $this->assertSame(['a' => ['The a must be an array.']], $validator->failing());
+            $this->assertSame(['a' => 'x'], $validator->invalid());
+        }
+
+        $this->expectException(InvalidData::class);
+        $validator->validated();
+    }
+
+    public function testPathConflictStopsAtTheFirstFailureAndResetsOnReuse(): void
+    {
+        $validator = new Validator(['a.b' => null, 'a.b.c' => 2], [
+            'a.b' => Str::nullable(),
+            'a.b.c' => Integer::required(),
+            'missing' => Str::required(),
+        ]);
+
+        $this->assertTrue($validator->stopOnFailure()->fails());
+        $this->assertSame(['a.b'], array_keys($validator->failing()));
+        $this->assertSame(['a' => ['b' => null]], $validator->invalid());
+
+        $validator->setData(['a' => 'x'])->setRules(['a.b' => Integer::optional(), 'a' => Str::required()]);
+        $this->assertSame(['a' => 'x'], $validator->validate());
+        $this->assertSame([], $validator->invalid());
+
+        $validator->setData(['a' => 'x', 'a.b' => 2])->setRules(['a.b' => Integer::required()]);
+        $this->assertSame(['a' => ['b' => 2]], $validator->validate());
+    }
+
+    public function testPathConflictOnlyAppliesToPresentDescendantsOfALiteralArray(): void
+    {
+        $rules = ['a.b.c' => Integer::optional(), 'a' => Str::required()];
+        $validator = new Validator();
+
+        foreach ([$rules, array_reverse($rules, true)] as $order) {
+            $validator->setRules($order)->setData(['a' => 'x', 'a.b' => ['c' => 2]]);
+            $this->assertTrue($validator->fails());
+            $this->assertSame(['a' => 'x'], $validator->invalid());
+
+            $validator->setData(['a' => 'x', 'a.b' => [], 'a.b.c' => 2]);
+            $this->assertSame(['a' => 'x'], $validator->validate());
+        }
+    }
+
+    public function testListWithoutDefinitionCannotFillUnselectedArrayIndices(): void
+    {
+        $rules = [
+            'user.tags' => Arr::required()->define([1 => Str::required()]),
+            'user' => Arr::required()->define(['tags' => ArrList::required()]),
+        ];
+        $validator = new Validator(['user' => ['tags' => ['a', 'b', 'c']]]);
+
+        foreach ([$rules, array_reverse($rules, true)] as $order) {
+            $this->assertSame(['user' => ['tags' => [1 => 'b']]], $validator->setRules($order)->validate());
+        }
+    }
+
     public function testExplicitIndexBeforeListPreservesInputOrderAndJsonShape(): void
     {
         $input = ['tags' => ['a', 'b', 'c']];
@@ -809,6 +872,60 @@ class ValidatorTest extends TestCase
 
         $this->assertTrue($validator->fails());
         $this->assertSame(['items' => [1 => ['other' => 1], 10 => ['name' => 42]]], $validator->invalid());
+    }
+
+    public function testContainerSizeFailureOverridesStructuralAndChildFailures(): void
+    {
+        $input = ['user' => ['items' => ['name' => 42, 'bad' => []]]];
+        $parent = Arr::required()->define([
+            'items' => Dictionary::required()->define(['name' => Str::required()]),
+        ]);
+        $validator = new Validator($input);
+
+        foreach ([Arr::required()->min(3), Arr::required()->max(1), Arr::required()->size(3)] as $type) {
+            $rules = ['user' => $parent, 'user.items' => $type->define([])];
+
+            foreach ([$rules, array_reverse($rules, true)] as $order) {
+                $this->assertTrue($validator->setRules($order)->fails());
+                $this->assertCount(2, $validator->failing()['user.items']);
+                $this->assertArrayHasKey('user.items.name', $validator->failing());
+                $this->assertSame($input, $validator->invalid());
+            }
+        }
+
+        $this->assertTrue($validator->setRules(['user' => $parent])->fails());
+        $this->assertSame(['user' => ['items' => ['name' => 42]]], $validator->invalid());
+    }
+
+    public function testNestedStructuralFailuresKeepOnlyTheRejectedChild(): void
+    {
+        $rules = ['user' => Dictionary::required(), 'user.items' => Dictionary::required()];
+        $validator = new Validator(['user' => ['id' => 1, 'items' => ['bad' => []]]]);
+
+        foreach ([$rules, array_reverse($rules, true)] as $order) {
+            $this->assertTrue($validator->setRules($order)->fails());
+            $this->assertCount(2, $validator->failing());
+            $this->assertSame(['user' => ['items' => ['bad' => []]]], $validator->invalid());
+        }
+    }
+
+    public function testRejectedScalarTakesPrecedenceOverItsMissingDescendants(): void
+    {
+        foreach ([Dictionary::required(), Collection::required(), Arr::required()] as $type) {
+            $rules = [
+                'user.items.name' => Str::required(),
+                'user' => Arr::required()->define(['items' => $type]),
+            ];
+            $input = ['user' => ['items' => 42]];
+            $validator = new Validator($input);
+
+            foreach ([$rules, array_reverse($rules, true)] as $order) {
+                $this->assertTrue($validator->setRules($order)->fails());
+                $this->assertArrayHasKey('user.items', $validator->failing());
+                $this->assertArrayHasKey('user.items.name', $validator->failing());
+                $this->assertSame($input, $validator->invalid());
+            }
+        }
     }
 
     public function testInvalidPreservesAnArrayRejectedByItsOwnRules(): void

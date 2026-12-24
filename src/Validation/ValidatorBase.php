@@ -5,59 +5,105 @@ declare(strict_types=1);
 namespace Phenix\Validation;
 
 use Adbar\Dot;
+use Phenix\Validation\Constants\InvalidDataAction;
 use Phenix\Validation\Constants\ValidationAction;
+use Phenix\Validation\Contracts\Rule;
 use Phenix\Validation\Contracts\Type;
-use Phenix\Validation\Types\Arr;
-use Phenix\Validation\Types\ArrList;
-use Phenix\Validation\Types\ArrType;
-use Phenix\Validation\Types\Collection;
+use Phenix\Validation\Rules\IsArray;
+use Phenix\Validation\Rules\IsCollection;
+use Phenix\Validation\Rules\IsDictionary;
+use Phenix\Validation\Rules\Nullable;
+use Phenix\Validation\Rules\Optional;
+use Phenix\Validation\Rules\Required;
 
 use function array_is_list;
-use function count;
 use function is_array;
 
 /** @internal */
 abstract class ValidatorBase
 {
-    protected Dot $data;
+    protected ValidationData $data;
 
     protected array $failing = [];
 
     /** @var array<string, ValidationAction> */
     protected array $validated = [];
 
-    /** @var array<string, Type> */
-    protected array $typesByPath = [];
+    /** @var array<string, true> */
+    protected array $requiredFailures = [];
 
     /** @var array<string, true> */
     protected array $dottedPaths = [];
 
     /** @var array<string, true> */
-    protected array $invalidContainerTypes = [];
+    protected array $pendingScalarParents = [];
+
+    /** @var array<string, InvalidDataAction> */
+    protected array $invalidActions = [];
+
+    protected function checkProjectionPath(string $path, string $field, string|int|null $parent, Type $type): void
+    {
+        if (isset($this->failing[$path])) {
+            if ($type->isRequired()) {
+                $this->requiredFailures[$path] = true;
+            }
+
+            return;
+        }
+
+        if (isset($this->pendingScalarParents[$path])) {
+            $this->recordFailure($path, IsArray::new()->setField($path));
+
+            return;
+        }
+
+        if (! str_contains($field, '.')) {
+            return;
+        }
+
+        $this->dottedPaths[$path] = true;
+
+        // Only root-level literal keys can compete with a scalar parent.
+        if ($parent !== null) {
+            return;
+        }
+
+        foreach ($this->data->scalarParents($path) as $prefix) {
+            if (! isset($this->validated[$prefix])) {
+                $this->pendingScalarParents[$prefix] = true;
+            } elseif (! isset($this->failing[$prefix])) {
+                $this->recordFailure($prefix, IsArray::new()->setField($prefix));
+            }
+        }
+    }
+
+    protected function recordFailure(string $path, Rule $rule): void
+    {
+        $message = $rule->message();
+
+        if ($message === null && ($rule instanceof Optional || $rule instanceof Nullable)) {
+            $message = Required::new()->setField($path)->message();
+        }
+
+        $this->failing[$path][] = $message;
+
+        if (($rule instanceof IsDictionary || $rule instanceof IsCollection) && is_array($this->data->get($path))) {
+            $this->invalidActions[$path] ??= InvalidDataAction::BUILD_CONTAINER;
+        } else {
+            $this->invalidActions[$path] = InvalidDataAction::COPY_VALUE;
+        }
+    }
 
     protected function getInvalidData(): array
     {
         $invalid = new Dot();
-        $rejectedArrays = [];
 
-        foreach (array_keys($this->failing) as $path) {
+        foreach ($this->rejectedPaths() as $path => $_) {
             $path = (string) $path;
+            $value = $this->data->get($path);
 
-            if (isset($this->invalidContainerTypes[$path]) || $this->hasRejectedAncestor($path, $rejectedArrays)) {
-                continue;
-            }
-
-            if ($this->addInvalidValue($invalid, $path)) {
-                $rejectedArrays[$path] = true;
-            }
-        }
-
-        // A structural error is represented by its failing children when available.
-        foreach ($this->invalidContainerTypes as $path => $_) {
-            $path = (string) $path;
-
-            if (! $invalid->has($path)) {
-                $invalid->set($path, $this->data->get($path));
+            if ($value !== null || isset($this->requiredFailures[$path]) || $this->data->has($path)) {
+                $invalid->set($path, $value);
             }
         }
 
@@ -77,13 +123,11 @@ abstract class ValidatorBase
             $key = (string) $key;
 
             if (($this->validated[$key] ?? null) === ValidationAction::BUILD_CONTAINER) {
-                $type = $this->typesByPath[$key] ?? null;
-
-                if ($type instanceof Arr && array_is_list($this->data->get($key))) {
+                if (array_is_list($this->data->get($key))) {
                     $lists[] = $key;
                 }
 
-                $validated->set($key, $this->emptyContainer($key, $type));
+                $validated->set($key, []);
 
                 continue;
             }
@@ -98,16 +142,6 @@ abstract class ValidatorBase
         $this->restoreListOrder($validated, $lists);
 
         return $validated->all();
-    }
-
-    private function emptyContainer(string $path, Type|null $type): array
-    {
-        // Explicit index rules may visit a later item before the list definition.
-        if ($this->dottedPaths !== [] && ($type instanceof ArrList || $type instanceof Collection)) {
-            return array_fill(0, count($this->data->get($path)), []);
-        }
-
-        return [];
     }
 
     /** @param list<string> $lists */
@@ -126,49 +160,35 @@ abstract class ValidatorBase
         }
     }
 
-    /** @param array<string, true> $rejectedArrays */
-    private function hasRejectedAncestor(string $path, array $rejectedArrays): bool
+    /** @return array<string, InvalidDataAction> */
+    private function rejectedPaths(): array
     {
-        $offset = 0;
+        $paths = $this->invalidActions;
 
-        while (($dot = strpos($path, '.', $offset)) !== false) {
-            if (isset($rejectedArrays[substr($path, 0, $dot)])) {
-                return true;
+        foreach ($this->invalidActions as $path => $_) {
+            $path = (string) $path;
+            $offset = 0;
+
+            while (($dot = strpos($path, '.', $offset)) !== false) {
+                $parent = substr($path, 0, $dot);
+                $action = $this->invalidActions[$parent] ?? null;
+
+                if ($action === InvalidDataAction::COPY_VALUE) {
+                    unset($paths[$path]);
+
+                    break;
+                }
+
+                // A structural failure falls back to the original only without failing children.
+                if ($action === InvalidDataAction::BUILD_CONTAINER) {
+                    unset($paths[$parent]);
+                }
+
+                $offset = $dot + 1;
             }
-
-            $offset = $dot + 1;
         }
 
-        return false;
-    }
-
-    /** @return bool Whether the rejected array was copied in full. */
-    private function addInvalidValue(Dot $invalid, string $path): bool
-    {
-        $type = $this->typesByPath[$path] ?? null;
-        $keepValue = $type instanceof ArrType;
-
-        if (($this->validated[$path] ?? null) === ValidationAction::BUILD_CONTAINER && ! $keepValue) {
-            if (! $invalid->has($path)) {
-                $invalid->set($path, []);
-            }
-
-            return false;
-        }
-
-        $value = $this->data->get($path);
-
-        if ($value !== null || $this->data->has($path)) {
-            $invalid->set($path, $value);
-
-            return $keepValue && is_array($value);
-        }
-
-        if ($type?->isRequired()) {
-            $invalid->set($path, null);
-        }
-
-        return false;
+        return $paths;
     }
 
     private function parentsFirst(array $keys): array

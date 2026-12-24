@@ -49,6 +49,29 @@ class ValidationData extends Dot
         return $keys !== [];
     }
 
+    /** @return list<string> */
+    public function scalarParents(string $path): array
+    {
+        $parents = [];
+        $offset = 0;
+
+        while (($dot = strpos($path, '.', $offset)) !== false) {
+            $prefix = substr($path, 0, $dot);
+            $offset = $dot + 1;
+
+            if (is_array($this->items[$prefix] ?? null)) {
+                // The nested value takes precedence over the literal key.
+                break;
+            }
+
+            if (array_key_exists($prefix, $this->items)) {
+                $parents[] = $prefix;
+            }
+        }
+
+        return $parents !== [] && $this->has($path) ? $parents : [];
+    }
+
     private function readPath(array $items, string $path, mixed $default): mixed
     {
         // Reading by value avoids copying the collection for every indexed lookup.

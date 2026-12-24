@@ -11,11 +11,6 @@ use Phenix\Validation\Contracts\Rule;
 use Phenix\Validation\Contracts\Type;
 use Phenix\Validation\Exceptions\InvalidData;
 use Phenix\Validation\Rules\IsArray;
-use Phenix\Validation\Rules\IsCollection;
-use Phenix\Validation\Rules\IsDictionary;
-use Phenix\Validation\Rules\Nullable;
-use Phenix\Validation\Rules\Optional;
-use Phenix\Validation\Rules\Required;
 use Phenix\Validation\Rules\Requirement;
 use Phenix\Validation\Types\ArrList;
 use Phenix\Validation\Types\ArrType;
@@ -122,9 +117,10 @@ class Validator extends ValidatorBase
     {
         $this->failing = [];
         $this->validated = [];
-        $this->typesByPath = [];
+        $this->requiredFailures = [];
         $this->dottedPaths = [];
-        $this->invalidContainerTypes = [];
+        $this->invalidActions = [];
+        $this->pendingScalarParents = [];
         $this->rules->rewind();
     }
 
@@ -140,12 +136,8 @@ class Validator extends ValidatorBase
 
             $path = $this->implodeKeys([$parent, $field]);
 
-            if (str_contains($field, '.')) {
-                $this->dottedPaths[$path] = true;
-            }
-
-            $this->typesByPath[$path] = $type;
             $passes = $this->checkFieldRules($field, $ruleSet['type'], $parent);
+            $this->checkProjectionPath($path, $field, $parent, $type);
 
             $definition = $ruleSet['definition'] ?? null;
             $hasDefinition = ! empty($definition) || ($type instanceof ArrType && $type->hasDefinition());
@@ -218,17 +210,7 @@ class Validator extends ValidatorBase
         $passes = $rule->passes();
 
         if (! $passes) {
-            if ($rule instanceof IsDictionary || $rule instanceof IsCollection) {
-                $this->invalidContainerTypes[$field] = true;
-            }
-
-            $message = $rule->message();
-
-            if ($message === null && ($rule instanceof Optional || $rule instanceof Nullable)) {
-                $message = Required::new()->setField($field)->message();
-            }
-
-            $this->failing[$field][] = $message;
+            $this->recordFailure($field, $rule);
         }
 
         $this->validated[$field] ??= ValidationAction::COPY_VALUE;
@@ -255,7 +237,7 @@ class Validator extends ValidatorBase
             $path = $this->implodeKeys([$parent, (string) $index]);
 
             if (! $isArray) {
-                $this->failing[$path][] = IsArray::new()->setField($path)->message();
+                $this->recordFailure($path, IsArray::new()->setField($path));
 
                 continue;
             }
