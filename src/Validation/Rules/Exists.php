@@ -16,9 +16,7 @@ class Exists extends Rule
 
     public function passes(): bool
     {
-        return $this->queryBuilder
-            ->whereEqual($this->column ?? $this->field, $this->getValue())
-            ->exists();
+        return $this->queryForValue()->exists();
     }
 
     public function message(): string|null
@@ -26,5 +24,11 @@ class Exists extends Rule
         return trans('validation.exists', [
               'field' => $this->getFieldForHumans(),
         ]);
+    }
+
+    protected function queryForValue(): QueryBuilder
+    {
+        return (clone $this->queryBuilder)
+            ->whereEqual($this->column ?? $this->field, $this->getValue());
     }
 }

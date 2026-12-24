@@ -39,18 +39,6 @@ class QueryBuilder extends QueryBase
         $this->resolveDriver($this->connection);
     }
 
-    public function __clone(): void
-    {
-        $connection = $this->connection;
-        $transaction = $this->transaction;
-
-        parent::__clone();
-
-        $this->connection = $connection;
-        $this->transaction = $transaction;
-        $this->isLocked = false;
-    }
-
     public function connection(SqlConnection|string $connection): self
     {
         if (is_string($connection)) {
@@ -71,8 +59,6 @@ class QueryBuilder extends QueryBase
 
     public function count(string $column = '*'): int
     {
-        $this->ast->action = Action::SELECT;
-
         [$dml, $params] = parent::count($column);
 
         /** @var array<string, int> $count */
@@ -109,7 +95,7 @@ class QueryBuilder extends QueryBase
         $perPage = filter_var($query->get('per_page') ?? $defaultPerPage, FILTER_SANITIZE_NUMBER_INT);
         $perPage = $perPage === false ? $defaultPerPage : $perPage;
 
-        $countQuery = clone $this;
+        $countQuery = (clone $this)->unlock();
 
         $total = $countQuery->count();
 

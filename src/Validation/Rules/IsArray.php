@@ -10,7 +10,7 @@ class IsArray extends TypeRule
 {
     public function passes(): bool
     {
-        return is_array($this->getValue());
+        return is_array($this->data->get($this->field));
     }
 
     public function message(): string|null

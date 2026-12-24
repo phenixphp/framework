@@ -36,7 +36,6 @@ abstract class QueryBase extends Clause implements QueryBuilder, Builder
     public function __clone(): void
     {
         $this->ast = clone $this->ast;
-        $this->ast->lock = null;
     }
 
     protected function resetBaseProperties(): void
@@ -107,11 +106,17 @@ abstract class QueryBase extends Clause implements QueryBuilder, Builder
 
     public function count(string $column = '*'): array|int
     {
-        $this->ast->action = Action::SELECT;
+        $query = $this;
 
-        $this->ast->columns = [Funct::count($column)];
+        // PostgreSQL rejects row locks on aggregate queries.
+        if ($this->driver === Driver::POSTGRESQL && $this->isLocked()) {
+            $query = (clone $this)->unlock();
+        }
 
-        return $this->toSql();
+        $query->ast->action = Action::SELECT;
+        $query->ast->columns = [Funct::count($column)];
+
+        return $query->toSql();
     }
 
     public function exists(): array|bool

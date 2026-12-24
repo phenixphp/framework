@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Phenix\Validation\Rules\Numbers;
 
-use Phenix\Validation\Rules\Between;
+use function strlen;
 
-class FloatingDigitsBetween extends Between
+class FloatingDigitsBetween extends DigitCountBetween
 {
     public function passes(): bool
     {

@@ -33,11 +33,16 @@ abstract class ArrType extends Type
         return $this;
     }
 
+    public function hasDefinition(): bool
+    {
+        return isset($this->definition);
+    }
+
     public function toArray(): array
     {
         return [
             ...parent::toArray(),
-            ...['definition' => $this->definition],
+            ...['definition' => $this->definition ?? []],
         ];
     }
 }

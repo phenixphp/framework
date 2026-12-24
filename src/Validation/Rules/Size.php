@@ -15,12 +15,12 @@ class Size extends Rule
 
     public function __construct(float|int $limit)
     {
-        $this->limit = abs($limit);
+        $this->limit = $limit;
     }
 
     public function passes(): bool
     {
-        return $this->getValue() === $this->limit;
+        return $this->getValue() === $this->resolveLimit($this->limit);
     }
 
     protected function getValue(): float|int
@@ -33,6 +33,14 @@ class Size extends Rule
             'integer', 'double' => $value,
             'object' => $this->resolveCountableObject($value),
             default => 0,
+        };
+    }
+
+    protected function resolveLimit(float|int $limit): float|int
+    {
+        return match ($this->getValueType()) {
+            'integer', 'double' => $limit,
+            default => abs($limit),
         };
     }
 
@@ -63,7 +71,7 @@ class Size extends Rule
 
         return trans($key, [
             'field' => $this->getFieldForHumans(),
-            'size' => $this->limit,
+            'size' => $this->resolveLimit($this->limit),
         ]);
     }
 }

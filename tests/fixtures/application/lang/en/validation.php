@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
     'rule' => 'The :field is invalid.',
     'required' => 'The :field field is required.',
@@ -30,6 +32,8 @@ return [
     'does_not_end_with' => 'The :field must not end with: :values.',
     'digits' => 'The :field must be :digits digits.',
     'digits_between' => 'The :field must be between :min and :max digits.',
+    'decimals' => 'The :field must have exactly :count decimal place.|The :field must have exactly :count decimal places.',
+    'decimals_between' => 'The :field must have between :min and :max decimal places.',
     'size' => [
         'numeric' => 'The :field must be :size.',
         'string' => 'The :field must be :size characters.',

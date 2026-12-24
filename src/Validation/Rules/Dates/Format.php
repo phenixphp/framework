@@ -7,6 +7,8 @@ namespace Phenix\Validation\Rules\Dates;
 use DateTime;
 use Phenix\Validation\Rules\Rule;
 
+use function is_string;
+
 class Format extends Rule
 {
     public function __construct(
@@ -16,9 +18,14 @@ class Format extends Rule
 
     public function passes(): bool
     {
-        $dateTime = DateTime::createFromFormat($this->format, $this->getValue());
+        $value = $this->getValue();
 
-        return $dateTime instanceof DateTime;
+        if (! is_string($value) || str_contains($value, "\0")) {
+            return false;
+        }
+
+        return DateTime::createFromFormat($this->format, $value) !== false
+            && DateTime::getLastErrors() === false;
     }
 
     public function message(): string|null
