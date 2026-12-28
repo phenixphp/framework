@@ -20,7 +20,7 @@ Coding standards, domain knowledge, and preferences that AI should follow.
 - This framework is based on Amphp version 3, a high-performance asynchronous PHP framework.
 - The application uses a MySQL, PostgreSQL, and SQLite database for data storage.
 - The application uses Redis for caching.
-- The application uses PestPHP for unit testing.
+- The application uses PHPUnit for unit testing (Pest remains the test runner; Pest-style tests are legacy and are being migrated to PHPUnit — see `AGENTS.md`).
 - The application uses Composer for dependency management.
 
 ## Paths
