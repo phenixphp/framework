@@ -95,6 +95,11 @@ abstract class QueryBase extends Clause implements QueryBuilder, Builder
         $this->ast->params = [...$this->ast->params, ...$arguments];
     }
 
+    protected function replaceArguments(array $arguments): void
+    {
+        $this->ast->params = $arguments;
+    }
+
     protected function pushWhereClause(
         WhereClause $where,
         LogicalConnector $logicalConnector = LogicalConnector::AND
@@ -170,7 +175,7 @@ abstract class QueryBase extends Clause implements QueryBuilder, Builder
 
         $this->ast->rawStatement = trim($dml, '()');
 
-        $this->addArguments($arguments);
+        $this->replaceArguments($arguments);
 
         $this->ast->action = Action::INSERT;
 

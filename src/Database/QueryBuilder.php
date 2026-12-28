@@ -135,7 +135,7 @@ class QueryBuilder extends QueryBase
 
         $this->ast->rawStatement = trim($dml, '()');
 
-        $this->addArguments($arguments);
+        $this->replaceArguments($arguments);
 
         $this->ast->action = Action::INSERT;
 
