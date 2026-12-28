@@ -157,6 +157,39 @@ abstract class SelectCaseTestCase extends TestCase
         $this->assertSame(['expensive', 'cheap'], $params);
     }
 
+    public function testCaseUsesAssociativeSelectKeyAsAlias(): void
+    {
+        $case = when_equal('status', 'active', 'label');
+
+        $query = new QueryGenerator($this->driver());
+
+        [$dml, $params] = $query->select(['id', 'type' => $case])->from('users')->get();
+
+        $expected = "SELECT {$this->wrap('id')}, "
+            . "(CASE WHEN {$this->wrap('status')} = {$this->placeholder(1)} "
+            . "THEN {$this->placeholder(2)} END) AS {$this->wrap('type')} FROM {$this->wrap('users')}";
+
+        $this->assertSame($expected, $dml);
+        $this->assertSame(['active', 'label'], $params);
+        $this->assertNull($case->alias());
+    }
+
+    public function testCaseExplicitAliasWinsOverAssociativeSelectKey(): void
+    {
+        $case = when_equal('status', 'active', 'label')->as('kind');
+
+        $query = new QueryGenerator($this->driver());
+
+        [$dml, $params] = $query->select(['id', 'type' => $case])->from('users')->get();
+
+        $expected = "SELECT {$this->wrap('id')}, "
+            . "(CASE WHEN {$this->wrap('status')} = {$this->placeholder(1)} "
+            . "THEN {$this->placeholder(2)} END) AS {$this->wrap('kind')} FROM {$this->wrap('users')}";
+
+        $this->assertSame($expected, $dml);
+        $this->assertSame(['active', 'label'], $params);
+    }
+
     public static function comparisonCases(): array
     {
         return [

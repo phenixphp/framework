@@ -110,7 +110,11 @@ abstract class SelectCompiler extends SqlCompiler
             }
 
             if ($value instanceof SelectCase) {
-                $compiledCase = $value->setDriver($this->ast->driver)->compile();
+                $case = is_string($key) && $value->alias() === null
+                    ? (clone $value)->as($key)
+                    : $value;
+
+                $compiledCase = $case->setDriver($this->ast->driver)->compile();
 
                 $compiled[] = $compiledCase->sql;
                 $params = [...$params, ...$compiledCase->params];

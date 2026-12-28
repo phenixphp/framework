@@ -162,6 +162,13 @@ class SelectCase implements Stringable
         return $this;
     }
 
+    public function alias(): string|null
+    {
+        $alias = isset($this->alias) ? $this->alias : null;
+
+        return $alias;
+    }
+
     public function compile(): SqlData
     {
         return $this->build(true);
