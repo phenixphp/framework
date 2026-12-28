@@ -19,7 +19,7 @@ use Tests\Mocks\Database\Result;
 
 use function Phenix\Database\when_equal;
 
-class InsertFromReuseTest extends TestCase
+class InsertFromTest extends TestCase
 {
     public function testSecondInsertFromOnReusedGeneratorReplacesPreviousCaseArguments(): void
     {
