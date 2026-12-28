@@ -28,6 +28,8 @@ abstract class QueryBase extends Clause implements QueryBuilder, Builder
 
     protected QueryAst|null $ast = null;
 
+    protected bool $aggregateMutation = false;
+
     public function __construct()
     {
         $this->resetBaseProperties();
@@ -106,11 +108,11 @@ abstract class QueryBase extends Clause implements QueryBuilder, Builder
 
     public function count(string $column = '*'): array|int
     {
-        $query = $this;
+        $query = $this->aggregateMutation ? $this : clone $this;
 
         // PostgreSQL rejects row locks on aggregate queries.
-        if ($this->driver === Driver::POSTGRESQL && $this->isLocked()) {
-            $query = (clone $this)->unlock();
+        if ($this->driver === Driver::POSTGRESQL && $query->isLocked()) {
+            $query->unlock();
         }
 
         $query->ast->action = Action::SELECT;
@@ -121,20 +123,22 @@ abstract class QueryBase extends Clause implements QueryBuilder, Builder
 
     public function exists(): array|bool
     {
-        $this->ast->action = Action::EXISTS;
+        $query = $this->aggregateMutation ? $this : clone $this;
 
-        $this->ast->columns = [Operator::EXISTS->value];
+        $query->ast->action = Action::EXISTS;
+        $query->ast->columns = [Operator::EXISTS->value];
 
-        return $this->toSql();
+        return $query->toSql();
     }
 
     public function doesntExist(): array|bool
     {
-        $this->ast->action = Action::EXISTS;
+        $query = $this->aggregateMutation ? $this : clone $this;
 
-        $this->ast->columns = [Operator::NOT_EXISTS->value];
+        $query->ast->action = Action::EXISTS;
+        $query->ast->columns = [Operator::NOT_EXISTS->value];
 
-        return $this->toSql();
+        return $query->toSql();
     }
 
     public function insert(array $data): array|bool

@@ -6,7 +6,9 @@ namespace Phenix\Database;
 
 use Phenix\Database\Concerns\HasDriver;
 use Phenix\Database\Constants\Operator;
+use Phenix\Database\Constants\SqlMark;
 use Phenix\Database\Contracts\RawValue;
+use Phenix\Database\Dialects\SqlData;
 use Phenix\Util\Arr;
 use Stringable;
 
@@ -160,12 +162,29 @@ class SelectCase implements Stringable
         return $this;
     }
 
+    public function compile(): SqlData
+    {
+        return $this->build(true);
+    }
+
     public function __toString(): string
     {
-        $cases = array_map($this->compileCase(...), $this->cases);
+        return $this->build(false)->sql;
+    }
+
+    protected function build(bool $parameterized): SqlData
+    {
+        $params = [];
+
+        $cases = array_map(
+            function (array $case) use ($parameterized, &$params): string {
+                return $this->compileCase($case, $parameterized, $params);
+            },
+            $this->cases
+        );
 
         if (isset($this->default)) {
-            $cases[] = 'ELSE ' . $this->renderOperand($this->default);
+            $cases[] = 'ELSE ' . $this->renderOperand($this->default, $parameterized, $params);
         }
 
         $cases[] = 'END';
@@ -178,7 +197,7 @@ class SelectCase implements Stringable
             $dml = "({$dml}) AS {$alias}";
         }
 
-        return $dml;
+        return new SqlData($dml, $params);
     }
 
     protected function pushCase(
@@ -192,16 +211,21 @@ class SelectCase implements Stringable
         $this->cases[] = ['WHEN', ...$condition, 'THEN', $result];
     }
 
-    protected function compileCase(array $case): string
+    /**
+     * @param array<int, mixed> $params
+     */
+    protected function compileCase(array $case, bool $parameterized, array &$params): string
     {
         $column = $this->compileColumn($case[1]);
         $operator = $case[2] instanceof Operator ? $case[2]->value : (string) $case[2];
 
         if (($case[3] ?? null) === 'THEN') {
-            return "WHEN {$column} {$operator} THEN " . $this->renderOperand($case[4]);
+            return "WHEN {$column} {$operator} THEN "
+                . $this->renderOperand($case[4], $parameterized, $params);
         }
 
-        return "WHEN {$column} {$operator} " . $this->renderOperand($case[3]) . " THEN " . $this->renderOperand($case[5]);
+        return "WHEN {$column} {$operator} " . $this->renderOperand($case[3], $parameterized, $params)
+            . " THEN " . $this->renderOperand($case[5], $parameterized, $params);
     }
 
     protected function compileColumn(Funct|string $column): string
@@ -213,12 +237,23 @@ class SelectCase implements Stringable
         return Wrapper::column($this->getDriver(), $column);
     }
 
-    protected function renderOperand(RawValue|string|int $value): string
+    /**
+     * @param array<int, mixed> $params
+     */
+    protected function renderOperand(RawValue|string|int $value, bool $parameterized, array &$params): string
     {
         if ($value instanceof RawValue || is_int($value)) {
             return (string) $value;
         }
 
-        return (string) Value::from($value);
+        if ($parameterized) {
+            $params[] = $value;
+
+            return SqlMark::Placeholder->value;
+        }
+
+        $driver = isset($this->driver) ? $this->driver : null;
+
+        return (string) Value::from($value, $driver);
     }
 }

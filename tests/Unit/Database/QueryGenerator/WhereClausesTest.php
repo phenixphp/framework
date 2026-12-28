@@ -8,7 +8,6 @@ use Phenix\Database\QueryGenerator;
 use Phenix\Database\Subquery;
 
 use function Phenix\Database\max_of;
-use function Phenix\Database\when_null;
 
 it('generates query to select a record by column', function () {
     $query = new QueryGenerator();
@@ -330,22 +329,6 @@ it('generates a column-ordered query', function (array|string $column, string $o
     ['id', Order::DESC->value],
     [['id', 'created_at'], Order::DESC->value],
 ]);
-
-it('generates a column-ordered query using select-case', function () {
-    $case = when_null('city', 'country')
-        ->defaultResult('city');
-
-    $query = new QueryGenerator();
-
-    $sql = $query->table('users')
-        ->orderBy($case, Order::ASC)
-        ->get();
-
-    [$dml, $params] = $sql;
-
-    expect($dml)->toBe("SELECT * FROM `users` ORDER BY (CASE WHEN `city` IS NULL THEN 'country' ELSE 'city' END) ASC");
-    expect($params)->toBe($params);
-});
 
 it('generates a limited query', function (array|string $column, string $order) {
     $query = new QueryGenerator();

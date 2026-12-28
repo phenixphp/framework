@@ -25,6 +25,9 @@ class Select extends SelectCompiler
             Lock::FOR_UPDATE => 'FOR UPDATE',
             Lock::FOR_SHARE => 'FOR SHARE',
             Lock::FOR_UPDATE_SKIP_LOCKED => 'FOR UPDATE SKIP LOCKED',
+            Lock::FOR_UPDATE_NOWAIT => 'FOR UPDATE NOWAIT',
+            Lock::FOR_SHARE_NOWAIT => 'FOR SHARE NOWAIT',
+            Lock::FOR_SHARE_SKIP_LOCKED => 'FOR SHARE SKIP LOCKED',
             default => '',
         };
     }

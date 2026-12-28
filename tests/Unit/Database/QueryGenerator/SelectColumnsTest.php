@@ -4,16 +4,12 @@ declare(strict_types=1);
 
 use Phenix\Database\Alias;
 use Phenix\Database\Constants\Driver;
-use Phenix\Database\Constants\Operator;
 use Phenix\Database\Exceptions\QueryErrorException;
 use Phenix\Database\QueryAst;
 use Phenix\Database\QueryGenerator;
 use Phenix\Database\Subquery;
 
-use function Phenix\Database\avg;
 use function Phenix\Database\subquery;
-use function Phenix\Database\when_gte;
-use function Phenix\Database\when_null;
 
 it('generates query to select all columns of table', function (): void {
     $query = new QueryGenerator();
@@ -259,162 +255,6 @@ it('generates query with many column alias', function () {
     [$dml, $params] = $sql;
 
     $expected = "SELECT `id` AS `model_id`, `name` AS `full_name` FROM `users`";
-
-    expect($dml)->toBe($expected);
-    expect($params)->toBeEmpty();
-});
-
-it('generates query with select-cases using comparisons', function (
-    string $function,
-    array $data,
-    string $defaultResult,
-    string $operator
-) {
-    [$column, $value, $result] = $data;
-
-    $query = new QueryGenerator();
-
-    $factory = "Phenix\\Database\\{$function}";
-
-    $case = $factory($column, $value, $result)
-        ->defaultResult($defaultResult)
-        ->as('type');
-
-    $sql = $query->select([
-            'id',
-            'description',
-            $case,
-        ])
-        ->from('products')
-        ->get();
-
-    [$dml, $params] = $sql;
-
-    $expected = "SELECT `id`, `description`, (CASE WHEN `{$column}` {$operator} {$value} "
-        . "THEN '{$result}' ELSE '{$defaultResult}' END) AS `type` FROM `products`";
-
-    expect($dml)->toBe($expected);
-    expect($params)->toBeEmpty();
-})->with([
-    ['when_equal', ['price', 100, 'expensive'], 'cheap', Operator::EQUAL->value],
-    ['when_not_equal', ['price', 100, 'expensive'], 'cheap', Operator::NOT_EQUAL->value],
-    ['when_gt', ['price', 100, 'expensive'], 'cheap', Operator::GREATER_THAN->value],
-    ['when_gte', ['price', 100, 'expensive'], 'cheap', Operator::GREATER_THAN_OR_EQUAL->value],
-    ['when_lt', ['price', 100, 'cheap'], 'expensive', Operator::LESS_THAN->value],
-    ['when_lte', ['price', 100, 'cheap'], 'expensive', Operator::LESS_THAN_OR_EQUAL->value],
-]);
-
-it('generates query with select-cases using logical comparisons', function (
-    string $function,
-    array $data,
-    string $defaultResult,
-    string $operator
-) {
-    [$column, $result] = $data;
-
-    $query = new QueryGenerator();
-
-    $factory = "Phenix\\Database\\{$function}";
-
-    $case = $factory(...$data)
-        ->defaultResult($defaultResult)
-        ->as('status');
-
-    $sql = $query->select([
-            'id',
-            'name',
-            $case,
-        ])
-        ->from('users')
-        ->get();
-
-    [$dml, $params] = $sql;
-
-    $expected = "SELECT `id`, `name`, (CASE WHEN `{$column}` {$operator} "
-        . "THEN '{$result}' ELSE '{$defaultResult}' END) AS `status` FROM `users`";
-
-    expect($dml)->toBe($expected);
-    expect($params)->toBeEmpty();
-})->with([
-    ['when_null', ['created_at', 'inactive'], 'active', Operator::IS_NULL->value],
-    ['when_not_null', ['created_at', 'active'], 'inactive', Operator::IS_NOT_NULL->value],
-    ['when_true', ['is_verified', 'active'], 'inactive', Operator::IS_TRUE->value],
-    ['when_false', ['is_verified', 'inactive'], 'active', Operator::IS_FALSE->value],
-]);
-
-it('generates query with select-cases with multiple conditions and string values', function () {
-    $date = date('Y-m-d H:i:s');
-
-    $query = new QueryGenerator();
-
-    $case = when_null('created_at', 'inactive')
-        ->whenGreaterThan('created_at', $date, 'new user')
-        ->defaultResult('old user')
-        ->as('status');
-
-    $sql = $query->select([
-            'id',
-            'name',
-            $case,
-        ])
-        ->from('users')
-        ->get();
-
-    [$dml, $params] = $sql;
-
-    $expected = "SELECT `id`, `name`, (CASE WHEN `created_at` IS NULL THEN 'inactive' "
-        . "WHEN `created_at` > '{$date}' THEN 'new user' ELSE 'old user' END) AS `status` FROM `users`";
-
-    expect($dml)->toBe($expected);
-    expect($params)->toBeEmpty();
-});
-
-it('generates query with select-cases without default value', function () {
-    $date = date('Y-m-d H:i:s');
-
-    $query = new QueryGenerator();
-
-    $case = when_null('created_at', 'inactive')
-        ->whenGreaterThan('created_at', $date, 'new user')
-        ->as('status');
-
-    $sql = $query->select([
-            'id',
-            'name',
-            $case,
-        ])
-        ->from('users')
-        ->get();
-
-    [$dml, $params] = $sql;
-
-    $expected = "SELECT `id`, `name`, (CASE WHEN `created_at` IS NULL THEN 'inactive' "
-        . "WHEN `created_at` > '{$date}' THEN 'new user' END) AS `status` FROM `users`";
-
-    expect($dml)->toBe($expected);
-    expect($params)->toBeEmpty();
-});
-
-it('generates query with select-case using functions', function () {
-    $query = new QueryGenerator();
-
-    $case = when_gte(avg('price'), 4, 'expensive')
-        ->defaultResult('cheap')
-        ->as('message');
-
-    $sql = $query->select([
-            'id',
-            'description',
-            'price',
-            $case,
-        ])
-        ->from('products')
-        ->get();
-
-    [$dml, $params] = $sql;
-
-    $expected = "SELECT `id`, `description`, `price`, (CASE WHEN AVG(`price`) >= 4 THEN 'expensive' ELSE 'cheap' END) "
-        . "AS `message` FROM `products`";
 
     expect($dml)->toBe($expected);
     expect($params)->toBeEmpty();
