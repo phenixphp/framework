@@ -9,6 +9,11 @@ use Phenix\Database\Contracts\RawValue;
 
 use function is_int;
 
+/**
+ * Inline rendering assumes the default MySQL sql_mode, where backslash is an
+ * escape character. Under NO_BACKSLASH_ESCAPES the escaped backslashes would
+ * be taken literally; that mode is not supported by this fallback path.
+ */
 class Value implements RawValue
 {
     public function __construct(
