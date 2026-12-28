@@ -6,6 +6,7 @@ namespace Tests\Unit\Database\QueryGenerator\Postgres;
 
 use Phenix\Database\Constants\Driver;
 use Phenix\Database\QueryGenerator;
+use Phenix\Database\Subquery;
 use PHPUnit\Framework\TestCase;
 
 class QueryLockTest extends TestCase
@@ -39,6 +40,18 @@ class QueryLockTest extends TestCase
         $this->assertStringNotContainsString('FOR UPDATE', $countSql);
 
         $this->assertSame($expected, $query->get());
+    }
+
+    public function testSubqueryCountChangesSelectionAndDropsLock(): void
+    {
+        $subquery = (new Subquery(Driver::POSTGRESQL))
+            ->from('users')->select(['name'])->lockForUpdate();
+
+        [$countSql] = $subquery->count('id');
+
+        $this->assertSame('(SELECT COUNT("id") FROM "users")', $countSql);
+        $this->assertFalse($subquery->isLocked());
+        $this->assertSame([$countSql, []], $subquery->get());
     }
 
     public function testExistsPreservesTheOriginalQuery(): void

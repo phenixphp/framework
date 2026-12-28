@@ -7,6 +7,11 @@ namespace Phenix\Database;
 use Phenix\Database\Constants\Driver;
 use Phenix\Database\Constants\SqlMode;
 
+/**
+ * Aggregate calls (count(), exists(), doesntExist()) mutate this instance:
+ * they replace its selection and, on PostgreSQL, drop its lock. Clone the
+ * subquery first if it must be reused afterwards as a row query.
+ */
 class Subquery extends QueryGenerator
 {
     protected string $alias;
