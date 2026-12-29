@@ -162,9 +162,7 @@ class SelectCase implements Stringable
 
     public function alias(): string|null
     {
-        $alias = isset($this->alias) ? $this->alias : null;
-
-        return $alias;
+        return isset($this->alias) ? $this->alias : null;
     }
 
     public function compile(): SqlData
