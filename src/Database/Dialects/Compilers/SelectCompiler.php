@@ -64,8 +64,11 @@ abstract class SelectCompiler extends SqlCompiler
         }
 
         if (! empty($this->ast->orders)) {
+            $ordersCompiled = $this->compileOrders($this->ast->orders);
+
             $sql[] = Operator::ORDER_BY->value;
-            $sql[] = $this->compileOrders($this->ast->orders);
+            $sql[] = $ordersCompiled->sql;
+            $params = [...$params, ...$ordersCompiled->params];
         }
 
         if ($this->ast->limit !== null) {
@@ -106,11 +109,23 @@ abstract class SelectCompiler extends SqlCompiler
                 continue;
             }
 
+            if ($value instanceof SelectCase) {
+                $case = is_string($key) && $value->alias() === null
+                    ? (clone $value)->as($key)
+                    : $value;
+
+                $compiledCase = $case->setDriver($this->ast->driver)->compile();
+
+                $compiled[] = $compiledCase->sql;
+                $params = [...$params, ...$compiledCase->params];
+
+                continue;
+            }
+
             $compiled[] = match (true) {
                 is_string($key) => (string) Alias::of($key)->as($value)->setDriver($this->ast->driver),
                 $value instanceof Alias => (string) $value->setDriver($this->ast->driver),
                 $value instanceof Funct => (string) $value->setDriver($this->ast->driver),
-                $value instanceof SelectCase => (string) $value->setDriver($this->ast->driver),
                 default => $this->wrap((string) $value),
             };
         }
@@ -146,19 +161,28 @@ abstract class SelectCompiler extends SqlCompiler
         return Arr::implodeDeeply($compiled, ', ');
     }
 
-    protected function compileOrders(array $orders): string
+    protected function compileOrders(array $orders): SqlData
     {
         [$columns, $order] = $orders;
 
-        $compiled = Arr::map($columns, function (string|Funct|SelectCase $value): string {
+        $params = [];
+
+        $compiled = Arr::map($columns, function (string|Funct|SelectCase $value) use (&$params): string {
+            if ($value instanceof SelectCase) {
+                $compiledCase = $value->setDriver($this->ast->driver)->compile();
+
+                $params = [...$params, ...$compiledCase->params];
+
+                return '(' . $compiledCase->sql . ')';
+            }
+
             return match (true) {
                 $value instanceof Funct => (string) $value->setDriver($this->ast->driver),
-                $value instanceof SelectCase => '(' . (string) $value->setDriver($this->ast->driver) . ')',
                 default => $this->wrap((string) $value),
             };
         });
 
-        return Arr::implodeDeeply([Arr::implodeDeeply($compiled, ', '), $order]);
+        return new SqlData(Arr::implodeDeeply([Arr::implodeDeeply($compiled, ', '), $order]), $params);
     }
 
     protected function compileJoins(): SqlData

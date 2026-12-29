@@ -5,15 +5,15 @@ declare(strict_types=1);
 namespace Phenix\Database;
 
 use Phenix\Database\Concerns\HasDriver;
+use Phenix\Database\Concerns\Query\CompilesSelectCase;
 use Phenix\Database\Constants\Operator;
 use Phenix\Database\Contracts\RawValue;
-use Phenix\Util\Arr;
+use Phenix\Database\Dialects\SqlData;
 use Stringable;
-
-use function is_int;
 
 class SelectCase implements Stringable
 {
+    use CompilesSelectCase;
     use HasDriver;
 
     protected array $cases;
@@ -160,25 +160,19 @@ class SelectCase implements Stringable
         return $this;
     }
 
+    public function alias(): string|null
+    {
+        return isset($this->alias) ? $this->alias : null;
+    }
+
+    public function compile(): SqlData
+    {
+        return $this->build(true);
+    }
+
     public function __toString(): string
     {
-        $cases = array_map($this->compileCase(...), $this->cases);
-
-        if (isset($this->default)) {
-            $cases[] = 'ELSE ' . $this->renderOperand($this->default);
-        }
-
-        $cases[] = 'END';
-
-        $dml = 'CASE ' . Arr::implodeDeeply($cases, ' ');
-
-        if (isset($this->alias)) {
-            $alias = Wrapper::of($this->getDriver(), $this->alias);
-
-            $dml = "({$dml}) AS {$alias}";
-        }
-
-        return $dml;
+        return $this->build(false)->sql;
     }
 
     protected function pushCase(
@@ -190,35 +184,5 @@ class SelectCase implements Stringable
         $condition = array_filter([$column, $operators, $value], static fn (mixed $item): bool => $item !== null);
 
         $this->cases[] = ['WHEN', ...$condition, 'THEN', $result];
-    }
-
-    protected function compileCase(array $case): string
-    {
-        $column = $this->compileColumn($case[1]);
-        $operator = $case[2] instanceof Operator ? $case[2]->value : (string) $case[2];
-
-        if (($case[3] ?? null) === 'THEN') {
-            return "WHEN {$column} {$operator} THEN " . $this->renderOperand($case[4]);
-        }
-
-        return "WHEN {$column} {$operator} " . $this->renderOperand($case[3]) . " THEN " . $this->renderOperand($case[5]);
-    }
-
-    protected function compileColumn(Funct|string $column): string
-    {
-        if ($column instanceof Funct) {
-            return (string) $column->setDriver($this->getDriver());
-        }
-
-        return Wrapper::column($this->getDriver(), $column);
-    }
-
-    protected function renderOperand(RawValue|string|int $value): string
-    {
-        if ($value instanceof RawValue || is_int($value)) {
-            return (string) $value;
-        }
-
-        return (string) Value::from($value);
     }
 }

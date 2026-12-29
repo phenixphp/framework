@@ -65,11 +65,19 @@ class ExampleServiceProvider extends ServiceProvider
 }
 ```
 
-### Testing with PestPHP
-- Unit tests: `tests/Unit/` with simple `it('description', fn() => expect()->toBe())`
-- Feature tests: `tests/Feature/` for HTTP integration
-- Use `Tests\TestCase` base class for both unit and feature tests
-- Run tests: `vendor/bin/pest`
+### Testing with PHPUnit
+- Unit tests: `tests/Unit/`; Feature tests: `tests/Feature/` for HTTP integration
+- Write PHPUnit test classes: methods named `testX(): void` in camelCase describing the expected
+  behavior, without the `@test` annotation; data providers in camelCase
+- Assert with `$this->assert*()` — never `self::assert*()` or `static::assert*()`
+- Use the base class each area already uses (e.g. `PHPUnit\Framework\TestCase` for pure unit
+  tests such as Database query generation, `Tests\TestCase` when the test needs the application
+  fixtures/lifecycle)
+- `AGENTS.md` (Code Conventions) is the canonical testing style. Pest-style `it(...)` tests are
+  legacy: the project is migrating from Pest to PHPUnit in upcoming versions, so do not add new
+  Pest-style tests
+- Run tests: `vendor/bin/pest` — Pest is still the runner used by `composer test`; it executes
+  PHPUnit test classes as well as the legacy Pest files
 
 ### Command Creation
 - Extend `Maker` class for generators
@@ -90,7 +98,7 @@ class ExampleServiceProvider extends ServiceProvider
 - **Queue**: `src/Queue/` (async job processing system)
 - **Console**: `src/Console/Commands/` (CLI commands)
 - **Config**: Framework uses dotenv with `src/Runtime/Environment`
-- **Tests**: PestPHP in `tests/` with `Unit/` and `Feature/` directories
+- **Tests**: PHPUnit in `tests/` with `Unit/` and `Feature/` directories (legacy Pest files are being migrated)
 
 ## Key Conventions
 
@@ -107,6 +115,6 @@ class ExampleServiceProvider extends ServiceProvider
 - **AmphpPHP**: Core async runtime and HTTP server
 - **League Container**: Dependency injection container
 - **Symfony Console**: CLI command framework
-- **PestPHP**: Testing framework
+- **PHPUnit**: Testing syntax and assertions (Pest remains the test runner)
 - **Monolog**: Logging with async handlers
 - **Redis/MySQL/PostgreSQL**: Async database drivers

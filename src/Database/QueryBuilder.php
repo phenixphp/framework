@@ -69,8 +69,6 @@ class QueryBuilder extends QueryBase
 
     public function exists(): bool
     {
-        $this->ast->action = Action::EXISTS;
-
         [$dml, $params] = parent::exists();
 
         $results = $this->exec($dml, $params)->fetchRow();
@@ -137,7 +135,7 @@ class QueryBuilder extends QueryBase
 
         $this->ast->rawStatement = trim($dml, '()');
 
-        $this->addArguments($arguments);
+        $this->replaceArguments($arguments);
 
         $this->ast->action = Action::INSERT;
 
